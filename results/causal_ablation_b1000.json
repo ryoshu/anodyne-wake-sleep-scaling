@@ -325,6 +325,57 @@
         "arc_easy": 0.68,
         "mean_delta_frob_norm": 0.471
       }
+    },
+    "sleep_cross_corpus_c4": {
+      "raw": {
+        "all_edits_acc": 0.891,
+        "old50_acc": 0.82,
+        "new50_acc": 0.98,
+        "age_quintiles": {
+          "q1": 0.845,
+          "q2": 0.855,
+          "q3": 0.86,
+          "q4": 0.925,
+          "q5": 0.97
+        },
+        "flips_vs_pre_sleep": {
+          "kept_1_to_1": 877,
+          "forgotten_1_to_0": 23,
+          "rescued_0_to_1": 14,
+          "missed_0_to_0": 86,
+          "forget_rate_of_known": 0.0256,
+          "net_change": -9
+        },
+        "regs": 24,
+        "n_reg": 100,
+        "wt2_ppl": 13.437,
+        "c4_ppl": 16.711,
+        "kl_vs_base": 0.16452,
+        "arc_easy": 0.7,
+        "cov_drift_vs_base": {
+          "rel_cov_drift_dt": 0.24849,
+          "top64_principal_angle_cos": 0.67462
+        },
+        "mean_delta_frob_norm": 0.7666,
+        "first_order_interference_old50": {
+          "mean_first_order_dl": 0.033654,
+          "mean_abs_first_order_dl": 0.359799,
+          "frac_positive_dl": 0.5
+        },
+        "subspace_metrics": {
+          "abs_cosine_full": 0.00469,
+          "cosine_full": -0.00469,
+          "abs_cosine_top10": 0.00167,
+          "abs_cosine_bottom50": 0.00688,
+          "wake_top10_energy": 0.00021,
+          "wake_bottom50_energy": 0.96878,
+          "wake_c_weighted_ratio": 0.04288,
+          "sleep_top10_energy": 0.2088,
+          "sleep_bottom50_energy": 0.41399,
+          "sleep_c_weighted_ratio": 19.03497
+        }
+      },
+      "matched_norm": null
     }
   }
 }
