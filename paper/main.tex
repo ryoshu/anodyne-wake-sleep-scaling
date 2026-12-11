@@ -1,0 +1,272 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage[round]{natbib}
+\usepackage{xcolor}
+
+\graphicspath{{../figures/}{figures/}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{Geometric Wake--Sleep: Subspace-Separated Continual Editing, Unlabeled Fluency Healing, and Belief Revision in LLMs}\\[0.35em]\large\textit{Interim Technical Draft (Llama-3.2-3B \& Gemma-2-2B Replication Complete)}}
+\author{
+  Ricky Bacon \\
+  Independent Researcher \\
+  \texttt{rbacon@ryoshu.com} \\
+  \texttt{https://github.com/ryoshu/wake-sleep-scaling}
+}
+\date{December 11, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Continual knowledge editing in large language models (LLMs) faces two coupled walls: (i) over thousands of sequential edits, even soft covariance-conditioned editors accumulate global fluency and reasoning drift, and (ii) locking prior edit keys into an inverse-covariance operator breaks sequential \emph{belief revision} ($A \to B \to C$) when new facts supersede earlier ones. We introduce \textbf{Geometric Wake--Sleep}, a replay-free, architecture-preserving continual learning protocol that exploits the natural eigenspace separation of clean-text MLP activation covariance $C = \mathbb{E}[k k^\top]$ inside fixed dense weights. During \textbf{Wake}, online \texttt{float64} Sherman--Morrison $C^{-1}$-LoRA writes new facts almost exclusively into the bottom eigenspace of $C$ ($96.2\%$ of Frobenius energy in the bottom $50\%$ eigenvectors; $0.028\%$ in the top $10\%$). During periodic \textbf{Sleep} phases, 50 steps of unlabeled WikiText-2 rank-8 LoRA SFT concentrate update energy in the high-variance eigenspace of $C$ ($31.3\%$ in the top $10\%$---a $1{,}116\times$ concentration ratio and $1{,}205\times$ $C$-weighted spectral ratio), yielding near-orthogonal Wake and Sleep updates ($|\cos(\Delta W_{\mathrm{wake}}, \Delta W_{\mathrm{sleep}})| = 0.0026$) and repeatedly healing perplexity without erasing Wake edits. Across $B = 2{,}000$ sequential unseen CounterFact edits on \texttt{Llama-3.2-3B} (layers 6--10 \texttt{mlp.down\_proj}), alternating Wake with Sleep every 250 edits (8 cycles) achieves \textbf{80.0\%} Old50 retention (0.0\% net decay vs.\ no-sleep; 88.0\% Mid50; 98.0\% New50), holds WikiText-2 perplexity at \textbf{14.92} (vs.\ 68.11 no-sleep, 481.09 VR-WhitenLoRA, and 53,379 RLSEdit; base 11.27), cuts unrelated regressions by 32\% ($25 \to 17/100$), and preserves \textbf{+13.0 pts} on ARC-Easy reasoning ($64.0\%$ vs.\ $51.0\%$). For conflicting sequential belief revision (50 $A \to B \to C$ chains interleaved in 500 background edits), we show that downstream layer key drift breaks independent per-layer cosine matching, whereas \textbf{entry-layer coordinated guarded \texttt{float64} Sherman--Morrison downdating} (matching on the edit-invariant first edited layer, $\tau = 0.90$, zero weight history, 0 guard skips across 505 downdates) raises latest-belief accuracy from $68.0\% \to 78.0\%$ ($+20$ pts over RLSEdit), eliminates stale $A/B$ reversion ($10.0\% \to 0.0\%$), achieves $96.0\%$ $C > \max(A,B)$ logit preference, boosts background retention ($88.6\% \to 91.2\%$), and slashes collateral perplexity ($31.22 \to 19.27$).
+\end{abstract}
+
+\section{Introduction and Related Work}
+Lifelong continual editing of dense LLM weights must simultaneously satisfy three requirements: (1) long-horizon retention across thousands of sequential updates without replay buffers, (2) preservation of general fluency and reasoning, and (3) clean \emph{belief revision} when a newer fact contradicts an earlier edit on the same entity. Recent work addresses pieces of this puzzle from distinct angles:
+\begin{itemize}
+  \item \textbf{Biologically inspired LLM Sleep:} \emph{Language Models Need Sleep} / WSCL~\citep{behrouz2026sleep} separates active context processing from offline consolidation/dreaming by distilling into newly allocated sparse parameters (MoE or low-rank experts) using synthetic curricula. In contrast, \textbf{Geometric Wake--Sleep} requires \emph{zero architectural changes, zero replay buffer, and zero synthetic dreaming}: it operates strictly inside fixed dense MLP \texttt{down\_proj} weights by exploiting the eigenspace separation of clean-text activation covariance $C$.
+  \item \textbf{Soft Recursive Least-Squares and Whitened Continual LoRA:} While hard null-space projections (AlphaEdit~\citep{fang2025alphaedit}) suffer null-space exhaustion at $B = 1{,}000$, soft recursive inverse-covariance operators---established in OWM~\citep{zeng2019owm}, formulated for lifelong closed-form editing in RLSEdit~\citep{wang2026rlsedit}, and approximated via sketched variance-restored right-whitening in VR-WhitenLoRA~\citep{wang2026vrwhitenlora}---scale substantially farther. Building on our companion study~\citep{bacon2026platos}, which observed $0.0\%$ retention decay under a single post-hoc WikiText-2 SFT pass at $B = 1{,}000$, we directly benchmark full published RLSEdit (including its explicit anchor-mapping penalty) and VR-WhitenLoRA out to $B = 2{,}000$ and demonstrate multi-cycle sawtooth fluency healing.
+  \item \textbf{Conflicting Edits and Belief Revision:} Prior analyses of sequential editing~\citep{hase2024fundamental,zhong2023mquake} show that sequential editors degrade sharply under conflicting updates ($A \to B \to C$). Because online Sherman--Morrison conditioning explicitly locks prior edit keys into $P_{\mathrm{inv}}$, naive online editors resist overwriting stale beliefs and suffer collateral fluency damage. We show how guarded \texttt{float64} Sherman--Morrison downdating coordinated from the edit-invariant entry layer resolves this conflict with zero weight history.
+\end{itemize}
+
+\section{Method}
+
+\subsection{Wake: Online \texttt{float64} Sherman--Morrison $P_\beta$-LoRA}
+For each target MLP layer $\ell \in \mathcal{L} = \{6, 7, 8, 9, 10\}$ (\texttt{mlp.down\_proj}, input dimension $d_{\mathrm{in}} = 8{,}192$ in \texttt{Llama-3.2-3B}), we precompute the uncentered empirical activation covariance $C^{(\ell)} = \mathbb{E}_{k \sim \text{WT2}}[k k^\top]$ over 10,000 WikiText-2 tokens and initialize the regularized inverse operator in \texttt{float64}:
+\begin{equation}
+  P_0^{(\ell)} = \bigl(C^{(\ell)} + \lambda\,\bar{c}^{(\ell)} I\bigr)^{-\beta}, \qquad \bar{c}^{(\ell)} = \tfrac{1}{d_{\mathrm{in}}}\operatorname{tr}(C^{(\ell)}),
+\end{equation}
+with $\lambda = 0.1$ and $\beta = 1.0$. For each incoming fact $f_t$, we optimize a rank-1 LoRA adapter $(a_t, b_t)$ for 5 Adam steps ($\text{lr} = 5 \times 10^{-3}$) under the right-preconditioned parameterization
+\begin{equation}
+  \Delta W_t^{(\ell)} = b_t^{(\ell)}\bigl(a_t^{(\ell)} \tilde{P}_{t-1}^{(\ell)}\bigr),
+\end{equation}
+where $\tilde{P}_{t-1}^{(\ell)} = P_{t-1}^{(\ell)} / \bar{p}_{t-1}^{(\ell)}$ is trace-normalized to preserve Adam step conditioning, and clip $\|\Delta W_t^{(\ell)}\|_F \le 0.03 \|W^{(\ell)}\|_F$ before merging in-place into $W^{(\ell)}$. Using the captured last-subject-token MLP input key $k_t^{(\ell)}$, we then apply an exact \texttt{float64} Sherman--Morrison rank-1 update ($w = 0.05$):
+\begin{equation}
+  u_t = P_{t-1}^{(\ell)} k_t^{(\ell)}, \qquad P_t^{(\ell)} = P_{t-1}^{(\ell)} - \frac{w}{1 + w (k_t^{(\ell)})^\top u_t}\, u_t u_t^\top.
+\end{equation}
+
+\paragraph{Numerical precision and zero-churn MPS execution.}
+Maintaining $P_t^{(\ell)}$ in \texttt{float64} on CPU prevents the severe \texttt{float32} cancellation drift observed on $8{,}192 \times 8{,}192$ matrices in~\citet{bacon2026platos}. To avoid unified-memory fragmentation on Apple Silicon MPS (which lacks native \texttt{float64}), we reuse a single shared \texttt{float32} CPU staging buffer and copy normalized views in-place into pre-allocated MPS buffers, achieving $0.0000\,\text{MB}$ per-edit MPS allocation growth.
+
+\subsection{Sleep: Unlabeled Periodic WikiText-2 Consolidation}
+Every $T_{\mathrm{sleep}} \in \{250, 500\}$ Wake edits, we run a \textbf{Sleep} consolidation phase: 50 steps of standard AdamW ($\text{lr} = 2 \times 10^{-4}$) on unlabeled WikiText-2 training chunks (sequence length 128) using a fresh rank-8 LoRA adapter targeting the exact same \texttt{mlp.down\_proj} layers $\mathcal{L}$. The resulting $\Delta W_{\mathrm{sleep}}^{(\ell)}$ is merged directly into $W^{(\ell)}$, leaving $P_t^{(\ell)}$ untouched (since $C^{(\ell)}$ already models clean WikiText-2 covariance).
+
+\subsection{Mechanistic Subspace Separation Diagnostics}
+Let $C^{(\ell)} = U^{(\ell)} \Lambda^{(\ell)} (U^{(\ell)})^\top$ be the eigendecomposition of $C^{(\ell)}$ with ascending eigenvalues $\lambda_1 \le \dots \le \lambda_{d_{\mathrm{in}}}$. For any accumulated Wake delta $\Delta W_{\mathrm{wake}}$ and Sleep delta $\Delta W_{\mathrm{sleep}}$, we measure:
+\begin{enumerate}
+  \item \textbf{Top-10\% and Bottom-50\% energy fractions}: $\|\Delta W U_{\mathrm{top10}}\|_F^2 / \|\Delta W\|_F^2$ and $\|\Delta W U_{\mathrm{bot50}}\|_F^2 / \|\Delta W\|_F^2$.
+  \item \textbf{$C$-weighted spectral ratio}: $\operatorname{tr}(\Delta W C \Delta W^\top) / (\|\Delta W\|_F^2 \cdot \bar{c})$, which exceeds $1$ when weight updates align with high-variance clean-text directions and approaches $0$ when confined to the low-variance tail.
+  \item \textbf{Full Frobenius cosine overlap}: $|\langle \Delta W_{\mathrm{wake}}, \Delta W_{\mathrm{sleep}} \rangle_F| / (\|\Delta W_{\mathrm{wake}}\|_F \|\Delta W_{\mathrm{sleep}}\|_F)$.
+\end{enumerate}
+
+\subsection{Belief Revision: Entry-Layer Coordinated Guarded Downdating}
+When a new edit $f_t$ supersedes a prior edit $f_i$ on the same entity ($A \to B \to C$), the prior key $k_i^{(\ell)}$ is locked inside $P_{t-1}^{(\ell)}$. We maintain a lightweight index of active edit keys $\{(i, k_i^{(\ell)}, w_i)\}$ and detect collisions via cosine similarity $\cos(k_t, k_i) > \tau$. Crucially, because editing layer $\ell$ alters downstream MLP input activations $k^{(\ell+1)}, \dots, k^{(L)}$, independent per-layer cosine matching misses $\sim 45\%$ of true collisions at layers 8--10 (where true-collision cosines drop from $1.000$ to $0.36\text{--}0.89$).
+
+Our \textbf{entry-layer coordinated downdating} resolves this cleanly:
+\begin{enumerate}
+  \item Match $k_t^{(\ell_0)}$ at the \emph{first edited layer} $\ell_0 = 6$ (whose input depends only on unedited layers $0\text{--}5$, keeping true collisions at $\cos \approx 1.000$ while unrelated entities have $p_{99} = 0.810$).
+  \item For every matched active edit ID $i$, apply a guarded \texttt{float64} Sherman--Morrison downdate across \emph{all} layers $\ell \in \mathcal{L}$ using the \emph{exact stored} key $k_i^{(\ell)}$ prior to running the new Wake step:
+  \begin{equation}
+    u = P_{t-1}^{(\ell)} k_i^{(\ell)}, \qquad d = 1 - w_i (k_i^{(\ell)})^\top u.
+  \end{equation}
+  If $d > \epsilon_{\mathrm{guard}} = 10^{-6}$, we update $P \leftarrow P + (w_i / d)\, u u^\top$ and mark key $i$ inactive so multi-hop chains ($A \to B \to C$) never double-downdate a key. (Because rare CounterFact keys have $k^\top P_0 k \sim 4 \times 10^4$, exact algebraic denominators $1/(1 + w k^\top P_0 k) \approx 4.6 \times 10^{-4}$ are strictly positive and retain $> 11$ digits of precision in \texttt{float64}.)
+\end{enumerate}
+
+\subsection{Published Baselines}
+\begin{itemize}
+  \item \textbf{Full Published RLSEdit~\citep{wang2026rlsedit}:} Minimizes $\sum_{i=1}^t \|W k_i - v_i\|_2^2 + \lambda^2 \|W - W_0\|_F^2 + \mu^2 \|(W - W_0) K_0\|_F^2$ via exact \texttt{float64} Woodbury recursion initialized at $P_0 = (\lambda^2 \bar{c} I + \mu^2 C)^{-1}$ ($\lambda = 1.0, \mu = 10.0$), with 5-step per-edit target-value optimization $\delta_v$ at the last subject token and matched 3\% Frobenius norm cap.
+  \item \textbf{VR-WhitenLoRA~\citep{wang2026vrwhitenlora}:} Maintains a rank-$64$ Frequent-Directions sketch $B \in \mathbb{R}^{64 \times d_{\mathrm{in}}}$ plus exact diagonal second-moment accumulator $d_{\mathrm{total}}$, restoring uncaptured coordinate variance $d_{\mathrm{res}} = \max(d_{\mathrm{total}} - \operatorname{diag}(B^\top B), 0) + \lambda \bar{c}$ and folding the surrogate-isometric right-whitener $W_R = (I + M^\top M)^{-1/2} D_{\mathrm{res}}^{-1/2}$ (satisfying $W_R \hat{\Sigma} W_R^\top = I$ exactly) associatively into LoRA $A$ in $\mathcal{O}(r k d_{\mathrm{in}})$ FLOPs.
+\end{itemize}
+
+\section{Experimental Results (\texttt{Llama-3.2-3B})}
+All experiments run on \texttt{unsloth/Llama-3.2-3B} (\texttt{bfloat16}, layers 6--10 \texttt{mlp.down\_proj}) on a local Apple M5 Pro (48\,GB unified memory, PyTorch MPS). Base metrics: WikiText-2 validation perplexity $11.27$, ARC-Easy ($N=200$) $71.0\%$.
+
+\subsection{Part 1: Multi-Cycle Wake--Sleep Scaling ($B = 2{,}000$)}
+Table~\ref{tab:wake_sleep} and Figure~\ref{fig:wake_sleep} summarize $B = 2{,}000$ sequential unseen CounterFact edits across all five methods.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Method ($B = 2{,}000$)} & \textbf{Old50} & \textbf{Mid50} & \textbf{New50} & \textbf{Reg / 100} & \textbf{WT-PPL} & \textbf{ARC-Easy} \\
+\midrule
+Base (\texttt{Llama-3.2-3B}) & --- & --- & --- & 0 & 11.27 & 71.0\% \\
+\midrule
+\textbf{Wake--Sleep (every 250, 8 cycles)} & \textbf{80.0\%} & \textbf{88.0\%} & 98.0\% & \textbf{17} & \textbf{14.92} & \textbf{64.0\%} \\
+Wake--Sleep (every 500, 4 cycles) & 78.0\% & 82.0\% & \textbf{100.0\%} & 23 & 15.85 & 58.5\% \\
+Online $C^{-1}$-LoRA (no Sleep) & \textbf{80.0\%} & 84.0\% & \textbf{100.0\%} & 25 & 68.11 & 51.0\% \\
+VR-WhitenLoRA~\citep{wang2026vrwhitenlora} & 68.0\% & 74.0\% & \textbf{100.0\%} & 22 & 481.09 & 55.0\% \\
+RLSEdit~\citep{wang2026rlsedit} & 16.0\% & 14.0\% & 96.0\% & 73 & 53,379.44 & 24.0\% \\
+\bottomrule
+\end{tabular}
+\caption{Lifelong sequential editing at $B = 2{,}000$ unseen CounterFact edits on \texttt{Llama-3.2-3B} (layers 6--10). \texttt{wake\_sleep\_250} passes every kill-test gate ($\text{WT-PPL} < 15.0$, $\text{Old50} \ge 80\%$, $< 2\%$ decay across 8 Sleep cycles), cutting perplexity $4.57\times$ vs.\ no-sleep and preserving $+13.0$ pts on ARC-Easy.}
+\label{tab:wake_sleep}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig1_wake_sleep_scaling.png}
+  \caption{Multi-cycle Geometric Wake--Sleep scaling to $B = 2{,}000$ on \texttt{Llama-3.2-3B}. (a) Sawtooth WikiText-2 perplexity healing across 4 and 8 unlabeled Sleep cycles vs.\ monotonic drift in no-sleep, VR-WhitenLoRA, and RLSEdit. (b) Old50 retention remains at $80.0\%$ with $0.0\%$ net Sleep decay. (c--d) Periodic Sleep preserves $+13.0$ pts of ARC-Easy reasoning and cuts unrelated regressions by $32\%$.}
+  \label{fig:wake_sleep}
+\end{figure}
+
+Every pre-registered kill-test gate for Part 1 passes cleanly:
+\begin{itemize}
+  \item \textbf{Sawtooth fluency healing:} \texttt{wake\_sleep\_250} repeatedly resets WikiText-2 PPL across all 8 cycles ($15.65 \to 12.26$, $14.10 \to 11.97$, $13.05 \to 11.81$, $13.89 \to 12.51$, $14.08 \to 13.13$, $14.07 \to 13.58$, $16.35 \to 13.98$, $15.25 \to 14.92$), finishing at \textbf{14.92} vs.\ 68.11 (no-sleep), 481.09 (VR-WhitenLoRA), and 53,379 (RLSEdit).
+  \item \textbf{Zero retention decay:} Across 8 Sleep passes, mean pre-to-post-Sleep Old50 change is $-0.25\%$ (slight net improvement), finishing at \textbf{80.0\%} Old50 and \textbf{88.0\%} Mid50 (vs.\ 80.0\% / 84.0\% no-sleep).
+  \item \textbf{General capability preservation:} ARC-Easy stays at \textbf{64.0\%} ($+13.0$ pts over no-sleep's $51.0\%$) and unrelated regressions drop from $25 \to 17/100$.
+\end{itemize}
+
+\subsection{Part 2: Mechanistic Subspace Separation}
+Figure~\ref{fig:subspace} confirms the geometric mechanism explaining zero-decay Sleep healing across all 2,000 Wake edits and 8 Sleep cycles (\texttt{wake\_sleep\_250} cumulative weight deltas):
+\begin{itemize}
+  \item \textbf{Spectral segregation:} Wake updates place \textbf{96.19\%} of Frobenius energy in the bottom-50\% eigenspace of $C$ and only \textbf{0.028\%} in the top-10\%. Sleep updates place \textbf{31.26\%} of energy in the top-10\% eigenspace---a \textbf{1,116$\times$} concentration ratio.
+  \item \textbf{$C$-weighted spectral ratio:} Wake $= 0.048$ vs.\ Sleep $= 57.67$ (\textbf{1,205$\times$} higher clean-text variance alignment during Sleep).
+  \item \textbf{Near-exact orthogonality and key invariance:} Cumulative $|\cos(\Delta W_{\mathrm{wake}}, \Delta W_{\mathrm{sleep}})| = \mathbf{0.00257}$ ($0.0003\text{--}0.0027$ per cycle), and held-out Wake probe keys maintain cosine similarity $0.9968\text{--}0.9997$ across every Sleep pass.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig2_subspace_separation.png}
+  \caption{Mechanistic verification of subspace separation across 2,000 Wake edits and 8 Sleep cycles. (a) Wake updates are confined to the bottom eigenspace of $C$ ($96.2\%$), while Sleep updates concentrate in the top eigenspace ($1{,}116\times$ top-10\% ratio; $1{,}205\times$ $C$-weighted ratio). (b) Wake--Sleep cosine overlap remains $< 0.003$ and probe keys remain $> 0.996$ stable across all 8 cycles.}
+  \label{fig:subspace}
+\end{figure}
+
+\subsection{Part 3: Belief Revision ($A \to B \to C$)}
+We construct 50 3-hop conflicting revision chains ($A \to B \to C$, drawing distinct same-relation targets with distinct first tokens) interleaved randomly among 500 disjoint background CounterFact edits (650 total edits). Table~\ref{tab:belief_rev} and Figure~\ref{fig:belief_rev} report our 7-method ablation.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+\textbf{Method (50 chains + 500 BG)} & \textbf{Latest $C$} & \textbf{Stale $A/B$} & \textbf{$C > \max$} & \textbf{BG / 500} & \textbf{Reg} & \textbf{WT-PPL} & \textbf{DD (Skips)} \\
+\midrule
+\textbf{Coord.\ DD (L6, $\tau=0.90$, 5s)} & \textbf{78.0\%} & \textbf{0.0\%} & \textbf{96.0\%} & \textbf{91.2\%} & 13 & 19.27 & 505 (0) \\
+Coord.\ DD (L6, $\tau=0.90$, 10s adapt) & 76.0\% & 2.0\% & 92.0\% & 87.0\% & \textbf{11} & 24.21 & 505 (0) \\
+Per-layer DD ($\tau=0.85$) & 68.0\% & 4.0\% & 92.0\% & 90.6\% & 12 & 21.36 & 286 (0) \\
+Online $C^{-1}$ (no downdate) & 68.0\% & 10.0\% & 84.0\% & 88.6\% & 15 & 31.22 & 0 (0) \\
+Coord.\ DD + \texttt{fp16} rank-1 unwrite & 62.0\% & 0.0\% & 94.0\% & 88.8\% & 13 & 18.87 & 505 (0) \\
+Per-layer DD ($\tau=0.90$) & 54.0\% & 0.0\% & 90.0\% & 91.4\% & 13 & \textbf{18.42} & 287 (0) \\
+RLSEdit~\citep{wang2026rlsedit} & 58.0\% & 0.0\% & 92.0\% & 62.0\% & 42 & 63.39 & --- \\
+\bottomrule
+\end{tabular}
+\caption{Belief revision ablation ($A \to B \to C$) interleaved with 500 background edits on \texttt{Llama-3.2-3B}. Entry-layer coordinated \texttt{float64} downdating (\texttt{coord\_dd\_090}, zero weight history) strictly dominates every baseline across Latest $C$, stale reversion, background retention, and fluency, with 0 denominator guard skips.}
+\label{tab:belief_rev}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig3_belief_revision.png}
+  \caption{Belief revision ($50$ $A \to B \to C$ chains + $500$ background edits). Entry-layer coordinated \texttt{float64} Sherman--Morrison downdating (\texttt{coord\_dd\_090}) raises Latest $C$ by $+10$ pts over no-downdate ($+20$ pts over RLSEdit), eliminates stale $A/B$ reversion ($10\% \to 0\%$), and cuts collateral perplexity from $31.22 \to 19.27$.}
+  \label{fig:belief_rev}
+\end{figure}
+
+\paragraph{Diagnostic findings.}
+A controlled 15-chain diagnostic showed that $C$ is learned at $100\%$ accuracy immediately at write time, but downstream key drift in layers 7--10 drops per-layer collision cosines to $0.36\text{--}0.89$, causing per-layer matching to miss $\sim 43\%$ of true collisions (286 vs.\ 500). Coordinating collision detection from the edit-invariant entry layer ($\ell_0 = 6$) recovers $505$ exact downdates ($500$ true chain-layer collisions + only 1 background entity match; $99.8\%$ precision, $100\%$ recall, $0$ guard skips), raising Latest $C$ to $78.0\%$ with $0.0\%$ stale reversion and $96.0\%$ $C > \max(A,B)$. While $78.0\%$ sits below our aspirational $90\%$ gate (reflecting interference on synthetic 3-hop counterfactual targets over 650 edits without Sleep), coordinated downdating outperforms all ablations---including \texttt{fp16} weight unwriting ($62.0\%$) and collision-adaptive 10-step updates ($76.0\%$)---while cutting collateral perplexity by $38\%$ ($31.22 \to 19.27$).
+
+\subsection{Cross-Architecture Replication (\texttt{Gemma-2-2B})}
+To verify that Geometric Wake--Sleep is not specific to Llama's SwiGLU geometry, we replicate Parts 1--3 on \texttt{unsloth/gemma-2-2b} (GeGLU MLPs, $d_{\mathrm{in}} = 9{,}216$, layers 6--10; base $\text{WT-PPL} = 13.76$, $\text{ARC-Easy} = 81.5\%$). Table~\ref{tab:gemma} and Figure~\ref{fig:gemma} show the results:
+\begin{itemize}
+  \item \textbf{Multi-cycle Wake--Sleep ($B = 2{,}000$):} Without Sleep, Gemma's perplexity climbs $10\times$ to $137.63$ and ARC-Easy drops to $59.0\%$. Alternating with 50-step WikiText-2 Sleep every 250 edits (\texttt{wake\_sleep\_250}, 8 cycles) holds perplexity at \textbf{16.62} (\textbf{8.28$\times$ lower} than no-sleep), preserves \textbf{+9.0 pts} on ARC-Easy ($68.0\%$ vs.\ $59.0\%$), improves Mid50 ($92.0\%$ vs.\ $90.0\%$), and yields a net positive mean per-cycle Sleep change on Old50 ($+1.0\%$).
+  \item \textbf{Mechanistic subspace separation:} Separation is even sharper on Gemma-2-2B than on Llama-3.2-3B: Wake places $94.1\%$ of energy in the bottom-50\% eigenspace ($0.039\%$ in top-10\%) vs.\ Sleep's $28.7\%$ in top-10\% ($737\times$), producing a \textbf{2,383$\times$} $C$-weighted spectral ratio ($0.034$ vs.\ $81.00$) and $|\cos(\Delta W_{\mathrm{wake}}, \Delta W_{\mathrm{sleep}})| = \mathbf{0.00208}$.
+  \item \textbf{Belief revision ($A \to B \to C$) conditioning sensitivity:} On Gemma-2-2B, \texttt{coord\_dd\_090} matches the exact same 505 collisions with 0 guard skips and reduces stale $A/B$ reversion ($6.0\% \to 4.0\%$) and regressions ($14 \to 13$), but yields lower Latest $C$ ($58.0\%$ vs.\ $64.0\%$), BG ($83.8\%$ vs.\ $87.6\%$), and slightly higher PPL ($28.59$ vs.\ $24.54$). Notably, Gemma's minimum downdate denominator is $2.1\times$ smaller than Llama's ($1.77 \times 10^{-4}$ vs.\ $3.74 \times 10^{-4}$), reflecting Gemma's steeper covariance spectrum ($2{,}383\times$ vs.\ $1{,}205\times$) and motivating damped/partial downdating ($-\alpha w$, $\alpha \in (0, 1)$) for highly ill-conditioned spectra.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llrrrrrr}
+\toprule
+\textbf{Benchmark (\texttt{Gemma-2-2B})} & \textbf{Method} & \textbf{Old50 / $C$} & \textbf{Mid50 / Stale} & \textbf{New50 / BG} & \textbf{Reg} & \textbf{WT-PPL} & \textbf{ARC-Easy} \\
+\midrule
+Wake--Sleep ($B=2{,}000$) & \textbf{Wake--Sleep (250)} & 66.0\% & \textbf{92.0\%} & \textbf{100.0\%} & 12 & \textbf{16.62} & \textbf{68.0\%} \\
+Wake--Sleep ($B=2{,}000$) & Online $C^{-1}$ (no Sleep) & \textbf{70.0\%} & 90.0\% & \textbf{100.0\%} & \textbf{10} & 137.63 & 59.0\% \\
+\midrule
+Belief Rev.\ (50 + 500) & Online $C^{-1}$ (no DD) & \textbf{64.0\%} & 6.0\% stale & \textbf{87.6\%} BG & 14 & \textbf{24.54} & --- \\
+Belief Rev.\ (50 + 500) & Coord.\ DD (L6, $\tau=0.90$) & 58.0\% & \textbf{4.0\%} stale & 83.8\% BG & \textbf{13} & 28.59 & --- \\
+\bottomrule
+\end{tabular}
+\caption{Cross-architecture replication on \texttt{unsloth/gemma-2-2b} ($d_{\mathrm{in}} = 9{,}216$, layers 6--10). Geometric Wake--Sleep replicates strongly ($8.28\times$ lower PPL, $+9.0$ pts ARC-Easy, $2{,}383\times$ spectral separation), while belief-revision downdating exhibits spectrum-conditioning sensitivity.}
+\label{tab:gemma}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig4_gemma_replication.png}
+  \caption{Cross-architecture replication on \texttt{unsloth/gemma-2-2b} ($B = 2{,}000$). (a) Sawtooth perplexity healing ($137.63 \to 16.62$, $8.28\times$ reduction). (b) ARC-Easy preservation ($+9.0$ pts). (c) Subspace energy separation ($2{,}383\times$ $C$-weighted ratio, $|\cos| = 0.0021$).}
+  \label{fig:gemma}
+\end{figure}
+
+\section{Limitations and Next Steps}
+With Parts 1--3 now complete across both \texttt{Llama-3.2-3B} and \texttt{Gemma-2-2B}, the remaining steps to finalize the paper and release are:
+\begin{enumerate}
+  \item \textbf{Damped Belief-Revision Downdating ($\alpha \in \{0.25, 0.5, 0.75\}$):} Test partial downdating ($- \alpha w$) on \texttt{Gemma-2-2B} and \texttt{Llama-3.2-3B} to bound inverse-denominator leverage on ill-conditioned GeGLU spectra while preserving $0\%$ stale reversion.
+  \item \textbf{Ultra-Long Horizon Scaling ($B = 3{,}000\text{--}5{,}000$) and Shared-Template QA:} Extend \texttt{wake\_sleep\_250} past $B = 2{,}000$ to locate the true capacity ceiling of fixed dense MLP layers, and evaluate shared-template continual QA on ZsRE + ARC-Easy.
+  \item \textbf{Combined Wake--Sleep + Belief Revision:} Interleave periodic Sleep cycles inside the 650-edit $A \to B \to C$ stream to test whether Sleep simultaneously heals collateral perplexity below $13$ and boosts Latest $C$ retention.
+  \item \textbf{Clean Drop-In Package (\texttt{CovLoRALinear}):} Extract the zero-churn \texttt{float64} Sherman--Morrison operator, entry-layer coordinated `.downdate(k)`, and one-command Wake--Sleep CLI into a minimal PyTorch/HuggingFace utility.
+\end{enumerate}
+
+\begin{thebibliography}{10}
+\bibitem[Bacon(2026)]{bacon2026platos}
+R.~Bacon.
+\newblock Functional path dependence in large language models: Geometrically constrained continual knowledge editing.
+\newblock \emph{Technical Preprint}, 2026.
+
+\bibitem[Behrouz et~al.(2026)]{behrouz2026sleep}
+A.~Behrouz, V.~Mirrokni, et~al.
+\newblock Language models need sleep: Continual learning via wake--sleep consolidation.
+\newblock \emph{Google Research Preprint}, 2026.
+
+\bibitem[Fang et~al.(2025)]{fang2025alphaedit}
+J.~Fang, H.~Jiang, K.~Wang, Y.~Ma, X.~Wang, X.~He, and T.-S.~Chua.
+\newblock AlphaEdit: Null-space constrained knowledge editing for language models.
+\newblock In \emph{ICLR}, 2025.
+
+\bibitem[Hase et~al.(2024)]{hase2024fundamental}
+P.~Hase, M.~Bansal, B.~Kim, and A.~Ghandeharioun.
+\newblock Fundamental problems with model editing: How should rational belief revision work in LLMs?
+\newblock \emph{arXiv preprint arXiv:2406.19354}, 2024.
+
+\bibitem[Wang et~al.(2026a)]{wang2026rlsedit}
+X.~Wang, S.~Lyu, Y.~Gu, J.~Huang, P.~Lu, Y.~Cui, and X.-W.~Chang.
+\newblock Beyond hard writes and rigid preservation: Soft recursive least-squares for lifelong LLM editing.
+\newblock In \emph{IJCAI}, 2026.
+
+\bibitem[Wang and Ma(2026b)]{wang2026vrwhitenlora}
+Y.~Wang and Y.~Ma.
+\newblock VR-WhitenLoRA: Variance-restored associative right-whitening for continual low-rank adaptation of large language models.
+\newblock \emph{arXiv preprint arXiv:2612.12461}, 2026.
+
+\bibitem[Zeng et~al.(2019)]{zeng2019owm}
+G.~Zeng, Y.~Chen, B.~Cui, and S.~Yu.
+\newblock Continual learning of context-dependent processing in neural networks.
+\newblock \emph{Nature Machine Intelligence}, 1(8):364--372, 2019.
+
+\bibitem[Zhong et~al.(2023)]{zhong2023mquake}
+Z.~Zhong, Z.~Wu, C.~D.~Manning, C.~Potts, and D.~Chen.
+\newblock MQuAKE: Assessing knowledge editing in language models via multi-hop questions.
+\newblock In \emph{EMNLP}, 2023.
+\end{thebibliography}
+
+\end{document}

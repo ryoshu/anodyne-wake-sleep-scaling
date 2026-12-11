@@ -165,6 +165,13 @@ def main() -> None:
 
     print("Precomputing eigenspace diagnostics for Part 2...", flush=True)
     eig_diag = {l: EigenspaceDiagnostics(covs[l]) for l in layers}
+    base_p_inv: dict[int, torch.Tensor] | None = None
+    if any(m in ("online_c_inv", "wake_sleep_500", "wake_sleep_250") for m in args.methods):
+        print("Precomputing base float64 P_beta^{-1} once across layers...", flush=True)
+        base_p_inv = {
+            l: Float64CovarianceState(covs[l], ridge_lambda=args.ridge_lambda, beta=args.beta).p_inv
+            for l in layers
+        }
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     payload: dict = (
@@ -209,8 +216,11 @@ def main() -> None:
         rls_states = None
         vr_states = None
         if method in ("online_c_inv", "wake_sleep_500", "wake_sleep_250"):
+            assert base_p_inv is not None
             cov_states = {
-                l: Float64CovarianceState(covs[l], ridge_lambda=args.ridge_lambda, beta=args.beta)
+                l: Float64CovarianceState(
+                    covs[l], ridge_lambda=args.ridge_lambda, beta=args.beta, p_inv_init=base_p_inv[l]
+                )
                 for l in layers
             }
         elif method == "rls_edit":
@@ -220,7 +230,12 @@ def main() -> None:
             }
         elif method == "vr_whiten_lora":
             vr_states = {
-                l: VRWhitenLayerState(covs[l], sketch_rank=args.vr_sketch_rank, ridge_lambda=args.ridge_lambda)
+                l: VRWhitenLayerState(
+                    covs[l],
+                    sketch_rank=args.vr_sketch_rank,
+                    ridge_lambda=args.ridge_lambda,
+                    precomputed_eigh=(eig_diag[l].evals, eig_diag[l].evecs),
+                )
                 for l in layers
             }
 
@@ -277,6 +292,9 @@ def main() -> None:
 
             for l in layers:
                 accum_wake[l].add_(step_deltas[l].float())
+
+            if step_idx % 50 == 0:
+                _free()
 
             is_ckpt = (step_idx % args.checkpoint_every == 0) or (step_idx == len(edit_facts))
             is_sleep = sleep_period is not None and (step_idx % sleep_period == 0)
@@ -368,6 +386,23 @@ def main() -> None:
         }
         args.output.write_text(json.dumps(payload, indent=2))
         print(f"Saved results for {method} -> {args.output}", flush=True)
+
+        # Explicitly release large float64/MPS state before next method
+        if cov_states is not None:
+            for st in cov_states.values():
+                st.release()
+            cov_states = None
+        if rls_states is not None:
+            for st in rls_states.values():
+                st.release()
+            rls_states = None
+        if vr_states is not None:
+            for st in vr_states.values():
+                st.release()
+            vr_states = None
+        accum_wake.clear()
+        accum_sleep.clear()
+        _free()
 
 
 if __name__ == "__main__":

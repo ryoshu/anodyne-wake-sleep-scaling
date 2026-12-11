@@ -1,0 +1,103 @@
+{
+  "config": {
+    "model": "unsloth/Llama-3.2-3B",
+    "layers": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "n_chains": 5,
+    "n_background": 20,
+    "stream_len": 35,
+    "beta": 1.0,
+    "ridge_lambda": 0.1,
+    "sm_weight": 0.05,
+    "guard_eps": 0.001,
+    "norm_cap": 0.03,
+    "seed": 42
+  },
+  "methods": {
+    "online_c_inv": {
+      "n_chains": 5,
+      "latest_c_acc": 1.0,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 1.0,
+      "background_acc": 0.95,
+      "n_background": 20,
+      "regs": 1,
+      "n_reg": 20,
+      "wikitext_ppl": 10.383,
+      "downdate_stats": {
+        "total_matched": 0,
+        "total_downdated": 0,
+        "total_guard_skips": 0,
+        "min_denom": null
+      },
+      "total_elapsed_sec": 18.7
+    },
+    "online_c_inv_dd_085": {
+      "n_chains": 5,
+      "latest_c_acc": 1.0,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 1.0,
+      "background_acc": 0.95,
+      "n_background": 20,
+      "regs": 1,
+      "n_reg": 20,
+      "wikitext_ppl": 10.371,
+      "downdate_stats": {
+        "total_matched": 49,
+        "total_downdated": 22,
+        "total_guard_skips": 27,
+        "min_denom": 0.000496320889306956
+      },
+      "total_elapsed_sec": 19.8
+    },
+    "online_c_inv_dd_090": {
+      "n_chains": 5,
+      "latest_c_acc": 1.0,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 1.0,
+      "background_acc": 1.0,
+      "n_background": 20,
+      "regs": 1,
+      "n_reg": 20,
+      "wikitext_ppl": 10.371,
+      "downdate_stats": {
+        "total_matched": 41,
+        "total_downdated": 22,
+        "total_guard_skips": 19,
+        "min_denom": 0.000496320889306956
+      },
+      "total_elapsed_sec": 19.7
+    },
+    "rls_edit": {
+      "n_chains": 5,
+      "latest_c_acc": 1.0,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 1.0,
+      "background_acc": 0.9,
+      "n_background": 20,
+      "regs": 1,
+      "n_reg": 20,
+      "wikitext_ppl": 10.295,
+      "downdate_stats": {
+        "total_matched": 0,
+        "total_downdated": 0,
+        "total_guard_skips": 0,
+        "min_denom": null
+      },
+      "total_elapsed_sec": 35.7
+    }
+  }
+}

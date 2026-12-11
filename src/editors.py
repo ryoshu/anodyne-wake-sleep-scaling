@@ -80,6 +80,7 @@ class WakeStepInfo:
     deltas: dict[int, torch.Tensor]
     keys: dict[int, torch.Tensor]
     downdate_results: dict[int, DowndateResult]
+    edit_id: int | None = None
 
 
 def train_wake_lora_step(
@@ -95,14 +96,20 @@ def train_wake_lora_step(
     max_norm_ratio: float | None = 0.03,
     online_update: bool = True,
     downdate_cos_threshold: float | None = None,
-    downdate_guard_eps: float = 1e-3,
+    downdate_guard_eps: float = 1e-6,
+    coordinated_entry_layer: bool = False,
+    collision_steps: int | None = None,
+    rank1_bank: dict[int, dict[int, tuple[torch.Tensor, torch.Tensor]]] | None = None,
+    edit_id: int | None = None,
     fact_seed: int | None = None,
 ) -> WakeStepInfo:
     """Run one Wake edit using Online P_beta-LoRA with optional guarded SM downdating.
 
-    When `downdate_cos_threshold` is set, extracts the current key `k` *before* LoRA optimization
-    and downdates any matching stale key in `P_inv` so the conflicting fact is unlocked prior to
-    writing the new belief.
+    When `downdate_cos_threshold` is set:
+      - If `coordinated_entry_layer=True`, detects collisions on `layers[0]` (whose input key is
+        invariant to edits in `layers[0:]`) and downdates the matched `edit_id`s across *all* layers.
+      - If `rank1_bank` is also provided, subtracts the stored compact rank-1 weight factors
+        `b_old @ a_eff_old` for every downdated `edit_id` prior to writing the new belief.
     """
     if fact_seed is not None:
         torch.manual_seed(fact_seed)
@@ -112,12 +119,39 @@ def train_wake_lora_step(
 
     if cov_states is not None and downdate_cos_threshold is not None:
         captured_k = extract_fact_keys(model, tokenizer, fact, layers, device)
-        for l in layers:
-            downdate_results[l] = cov_states[l].downdate_matching(
-                captured_k[l],
-                cos_threshold=downdate_cos_threshold,
-                guard_eps=downdate_guard_eps,
+        if coordinated_entry_layer:
+            entry_l = layers[0]
+            matched_ids, max_cos = cov_states[entry_l].find_matching_key_ids(
+                captured_k[entry_l], cos_threshold=downdate_cos_threshold
             )
+            for l in layers:
+                if matched_ids:
+                    downdate_results[l] = cov_states[l].downdate_by_ids(
+                        matched_ids, guard_eps=downdate_guard_eps, max_cos=max_cos
+                    )
+                else:
+                    downdate_results[l] = DowndateResult([], [], [], max_cos, None)
+
+            # Optional exact rank-1 weight unwrite for downdated stale edits
+            if rank1_bank is not None and matched_ids:
+                with torch.no_grad():
+                    for kid in matched_ids:
+                        factors = rank1_bank.pop(kid, None)
+                        if factors is None:
+                            continue
+                        for l, (b_fp16, a_fp16) in factors.items():
+                            w = model.model.layers[l].mlp.down_proj.weight
+                            dw_old = (b_fp16.float() @ a_fp16.float()).to(device=w.device, dtype=w.dtype)
+                            w.sub_(dw_old)
+                # Re-extract clean keys after unwriting stale deltas so the new key reflects clean weights
+                captured_k = extract_fact_keys(model, tokenizer, fact, layers, device)
+        else:
+            for l in layers:
+                downdate_results[l] = cov_states[l].downdate_matching(
+                    captured_k[l],
+                    cos_threshold=downdate_cos_threshold,
+                    guard_eps=downdate_guard_eps,
+                )
 
     tid = first_target_token_id(tokenizer, fact.target_true)
     pos = find_last_subject_token_idx(tokenizer, fact.prompt, fact.subject)
@@ -152,9 +186,12 @@ def train_wake_lora_step(
     target = torch.tensor([tid], device=device, dtype=torch.long)
     enc = tokenizer(fact.prompt, return_tensors="pt", add_special_tokens=True).to(device)
 
+    has_collision = any(len(dr.downdated_ids) > 0 for dr in downdate_results.values())
+    n_steps = collision_steps if (collision_steps is not None and has_collision) else steps
+
     try:
-        for _ in range(steps):
-            opt.zero_grad()
+        for _ in range(n_steps):
+            opt.zero_grad(set_to_none=True)
             logits = model(**enc, use_cache=False).logits[:, -1, :].float()
             F.cross_entropy(logits, target).backward()
             opt.step()
@@ -163,19 +200,39 @@ def train_wake_lora_step(
             h.remove()
 
     raw_deltas: dict[int, torch.Tensor] = {}
+    rank1_factors: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
     with torch.no_grad():
         for l in layers:
             a_eff = (lora_a[l].detach() @ op_mats[l]) if op_mats is not None else lora_a[l].detach()
-            raw_deltas[l] = (lora_b[l].detach() @ a_eff).cpu()
+            b_vec = lora_b[l].detach()
+            dw = (b_vec @ a_eff).cpu()
+            # Apply norm cap consistently to stored rank-1 factors as well
+            scale = 1.0
+            if max_norm_ratio is not None:
+                w_norm = float(model.model.layers[l].mlp.down_proj.weight.float().norm().item())
+                dw_norm = float(dw.norm().item())
+                cap = max_norm_ratio * w_norm
+                if dw_norm > cap and dw_norm > 0:
+                    scale = cap / dw_norm
+            raw_deltas[l] = dw * scale
+            if rank1_bank is not None:
+                rank1_factors[l] = (
+                    (b_vec.cpu() * scale).to(torch.float16),
+                    a_eff.cpu().to(torch.float16),
+                )
 
-    applied = apply_weight_deltas(model, raw_deltas, max_norm_ratio=max_norm_ratio)
+    applied = apply_weight_deltas(model, raw_deltas, max_norm_ratio=None)
 
     if cov_states is not None and online_update:
         for l in layers:
             if l in captured_k:
-                cov_states[l].update(captured_k[l], weight=sm_weight, meta=f"case:{fact.case_id}")
+                cov_states[l].update(
+                    captured_k[l], weight=sm_weight, key_id=edit_id, meta=f"case:{fact.case_id}"
+                )
+    if rank1_bank is not None and edit_id is not None:
+        rank1_bank[edit_id] = rank1_factors
 
-    return WakeStepInfo(deltas=applied, keys=captured_k, downdate_results=downdate_results)
+    return WakeStepInfo(deltas=applied, keys=captured_k, downdate_results=downdate_results, edit_id=edit_id)
 
 
 def run_sleep_sft(
@@ -268,7 +325,8 @@ class RLSEditLayerState:
         self.weight_lambda = float(weight_lambda)
         self.anchor_mu = float(anchor_mu)
 
-        c64 = 0.5 * (cov.to(dtype=torch.float64, device="cpu") + cov.to(dtype=torch.float64, device="cpu").T)
+        c64 = cov.detach().cpu().to(torch.float64)
+        c64 = 0.5 * (c64 + c64.T)
         mean_diag = max(float(torch.diag(c64).mean().item()), 1e-6)
         # Scale lambda^2 relative to mean_diag so regularization is well-conditioned across architectures.
         lam_sq = (self.weight_lambda ** 2) * mean_diag
@@ -278,11 +336,14 @@ class RLSEditLayerState:
         self.p_inv = 0.5 * (p0 + p0.T)
         self.n_updates = 0
 
+    def release(self) -> None:
+        self.p_inv = torch.empty(0, dtype=torch.float64)
+
     @torch.no_grad()
     def compute_update(self, k: torch.Tensor, delta_v: torch.Tensor) -> torch.Tensor:
         """Apply exact float64 Woodbury step and return Delta W_t = delta_v @ g_t^T (float32 CPU)."""
-        k64 = k.detach().to(dtype=torch.float64, device="cpu").reshape(-1)
-        dv64 = delta_v.detach().to(dtype=torch.float64, device="cpu").reshape(-1)
+        k64 = k.detach().cpu().to(torch.float64).reshape(-1)
+        dv64 = delta_v.detach().cpu().to(torch.float64).reshape(-1)
 
         u = self.p_inv @ k64
         denom = 1.0 + float(torch.dot(k64, u).item())
@@ -376,6 +437,7 @@ class VRWhitenLayerState:
         cov: torch.Tensor,
         sketch_rank: int = 64,
         ridge_lambda: float = 1e-1,
+        precomputed_eigh: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> None:
         self.d_in = int(cov.shape[0])
         self.sketch_rank = min(int(sketch_rank), self.d_in)
@@ -385,7 +447,10 @@ class VRWhitenLayerState:
         self.reg = float(ridge_lambda) * mean_diag
 
         # Initialize FD sketch from top-k eigenspace of C.
-        evals, evecs = torch.linalg.eigh(c32)
+        if precomputed_eigh is not None:
+            evals, evecs = precomputed_eigh
+        else:
+            evals, evecs = torch.linalg.eigh(c32)
         top_vals = evals[-self.sketch_rank :].clamp_min(0.0)
         top_vecs = evecs[:, -self.sketch_rank :]  # (d_in, k)
         self.sketch_b = (top_vals.sqrt().unsqueeze(1) * top_vecs.T).contiguous()  # (k, d_in)
@@ -396,6 +461,12 @@ class VRWhitenLayerState:
         self._v_mat: torch.Tensor | None = None
         self._coeff: torch.Tensor | None = None
         self._scale: float = 1.0
+
+    def release(self) -> None:
+        self._inv_sqrt_d = None
+        self._v_mat = None
+        self._coeff = None
+        self.sketch_b = torch.empty(0, dtype=torch.float32)
 
     @torch.no_grad()
     def update(self, k: torch.Tensor, weight: float = 0.05) -> None:
@@ -500,9 +571,12 @@ def train_vr_whiten_lora_step(
     target = torch.tensor([tid], device=device, dtype=torch.long)
     enc = tokenizer(fact.prompt, return_tensors="pt", add_special_tokens=True).to(device)
 
+    has_collision = any(len(dr.downdated_ids) > 0 for dr in downdate_results.values())
+    n_steps = collision_steps if (collision_steps is not None and has_collision) else steps
+
     try:
-        for _ in range(steps):
-            opt.zero_grad()
+        for _ in range(n_steps):
+            opt.zero_grad(set_to_none=True)
             logits = model(**enc, use_cache=False).logits[:, -1, :].float()
             F.cross_entropy(logits, target).backward()
             opt.step()

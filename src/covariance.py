@@ -10,6 +10,10 @@ import torch
 from datasets import load_dataset
 from tqdm import tqdm
 
+# Single shared CPU float32 staging buffer (reused in-place across layers to avoid
+# allocating 536 MB float64 + 268 MB float32 temporaries on every Sherman-Morrison step).
+_CPU_STAGING_F32: dict[tuple[int, int], torch.Tensor] = {}
+
 
 @torch.no_grad()
 def compute_or_load_key_covariance(
@@ -119,24 +123,29 @@ class Float64CovarianceState:
         ridge_lambda: float = 1e-1,
         beta: float = 1.0,
         track_keys: bool = False,
+        p_inv_init: torch.Tensor | None = None,
     ) -> None:
         self.d_in = int(cov.shape[0])
         self.ridge_lambda = float(ridge_lambda)
         self.beta = float(beta)
         self.track_keys = bool(track_keys)
 
-        c64 = 0.5 * (cov.to(dtype=torch.float64, device="cpu") + cov.to(dtype=torch.float64, device="cpu").T)
+        c64 = cov.detach().cpu().to(torch.float64)
+        c64 = 0.5 * (c64 + c64.T)
         mean_diag = float(torch.diag(c64).mean().item())
         self.reg = self.ridge_lambda * max(mean_diag, 1e-6)
-        mat = c64 + self.reg * torch.eye(self.d_in, dtype=torch.float64)
 
-        if abs(self.beta - 1.0) < 1e-9:
-            self.p_inv = torch.linalg.inv(mat)
+        if p_inv_init is not None:
+            self.p_inv = p_inv_init.detach().cpu().to(torch.float64).clone()
         else:
-            evals, evecs = torch.linalg.eigh(mat)
-            self.p_inv = (evecs * evals.clamp_min(1e-12).pow(-self.beta).unsqueeze(0)) @ evecs.T
-        # Symmetrize initial operator.
-        self.p_inv = 0.5 * (self.p_inv + self.p_inv.T)
+            mat = c64 + self.reg * torch.eye(self.d_in, dtype=torch.float64)
+            if abs(self.beta - 1.0) < 1e-9:
+                self.p_inv = torch.linalg.inv(mat)
+            else:
+                evals, evecs = torch.linalg.eigh(mat)
+                self.p_inv = (evecs * evals.clamp_min(1e-12).pow(-self.beta).unsqueeze(0)) @ evecs.T
+            # Symmetrize initial operator.
+            self.p_inv = 0.5 * (self.p_inv + self.p_inv.T)
 
         self.active_keys: list[ActiveKey] = []
         self._next_key_id = 0
@@ -149,13 +158,31 @@ class Float64CovarianceState:
 
     @torch.no_grad()
     def device_op(self, device: torch.device) -> torch.Tensor:
-        """Return trace-normalized float32 operator on `device` for LoRA forward hooks."""
+        """Return trace-normalized float32 operator on `device` using zero-churn in-place copies."""
         if self._dirty or self._cached_op is None or self._cached_device != device:
             scale = max(float(torch.diag(self.p_inv).mean().item()), 1e-12)
-            self._cached_op = (self.p_inv / scale).to(dtype=torch.float32, device=device)
-            self._cached_device = device
+            shape = (self.d_in, self.d_in)
+            staging = _CPU_STAGING_F32.get(shape)
+            if staging is None:
+                staging = torch.empty(shape, dtype=torch.float32, device="cpu")
+                _CPU_STAGING_F32[shape] = staging
+            # Copy float64 -> float32 in-place on CPU and normalize in-place (zero new allocations)
+            staging.copy_(self.p_inv)
+            staging.mul_(1.0 / scale)
+
+            if self._cached_op is None or self._cached_device != device:
+                self._cached_op = torch.empty(shape, dtype=torch.float32, device=device)
+                self._cached_device = device
+            self._cached_op.copy_(staging)
             self._dirty = False
         return self._cached_op
+
+    def release(self) -> None:
+        """Explicitly drop large CPU/MPS buffers to prevent peak memory overlap between methods."""
+        self._cached_op = None
+        self._cached_device = None
+        self.active_keys.clear()
+        self.p_inv = torch.empty(0, dtype=torch.float64)
 
     @torch.no_grad()
     def update(
@@ -166,7 +193,7 @@ class Float64CovarianceState:
         meta: str = "",
     ) -> float:
         """Apply exact float64 Sherman-Morrison rank-1 update: (P^{-1} + w k k^T)^{-1}."""
-        k64 = k.detach().to(dtype=torch.float64, device="cpu").reshape(-1)
+        k64 = k.detach().cpu().to(torch.float64).reshape(-1)
         u = self.p_inv @ k64
         denom = 1.0 + weight * float(torch.dot(k64, u).item())
         if denom > 1e-12:
@@ -184,41 +211,50 @@ class Float64CovarianceState:
         return denom
 
     @torch.no_grad()
-    def downdate_matching(
+    def find_matching_key_ids(
         self,
         k_new: torch.Tensor,
-        cos_threshold: float = 0.85,
-        guard_eps: float = 1e-3,
-    ) -> DowndateResult:
-        """Find active keys with cos(k_new, k_old) > cos_threshold and apply guarded SM downdates.
-
-        Downdates the exact stored `k_old` vector (algebraic inverse of the prior update) and
-        marks it inactive so multi-hop A -> B -> C chains never double-downdate a key.
-        """
+        cos_threshold: float = 0.90,
+    ) -> tuple[list[int], float]:
+        """Return active `key_id`s whose cosine similarity to `k_new` exceeds `cos_threshold`."""
         active = [ak for ak in self.active_keys if ak.active]
         if not active:
-            return DowndateResult([], [], [], 0.0, None)
+            return [], 0.0
 
-        k64 = k_new.detach().to(dtype=torch.float64, device="cpu").reshape(-1)
+        k64 = k_new.detach().cpu().to(torch.float64).reshape(-1)
         k_unit = k64 / max(float(k64.norm().item()), 1e-12)
-        bank = torch.stack([ak.unit_vector for ak in active], dim=0)  # (N, d_in)
-        cosines = bank @ k_unit  # (N,)
+        bank = torch.stack([ak.unit_vector for ak in active], dim=0)
+        cosines = bank @ k_unit
         max_cos = float(cosines.max().item())
 
-        matched_pairs = [
-            (float(cosines[i].item()), active[i])
+        matched = [
+            (float(cosines[i].item()), active[i].key_id)
             for i in range(len(active))
             if float(cosines[i].item()) > cos_threshold
         ]
-        # Downdate highest-similarity matches first.
-        matched_pairs.sort(key=lambda pair: pair[0], reverse=True)
+        matched.sort(key=lambda pair: pair[0], reverse=True)
+        return [kid for _, kid in matched], max_cos
+
+    @torch.no_grad()
+    def downdate_by_ids(
+        self,
+        key_ids: Sequence[int],
+        guard_eps: float = 1e-6,
+        max_cos: float = 1.0,
+    ) -> DowndateResult:
+        """Apply guarded float64 SM downdates for explicit active `key_id`s (coordinated across layers)."""
+        id_set = set(key_ids)
+        by_id = {ak.key_id: ak for ak in self.active_keys if ak.active and ak.key_id in id_set}
 
         matched_ids: list[int] = []
         downdated_ids: list[int] = []
         skipped_guard_ids: list[int] = []
         min_denom: float | None = None
 
-        for _, ak in matched_pairs:
+        for kid in key_ids:
+            ak = by_id.get(kid)
+            if ak is None:
+                continue
             matched_ids.append(ak.key_id)
             u = self.p_inv @ ak.vector
             denom = 1.0 - ak.weight * float(torch.dot(ak.vector, u).item())
@@ -240,6 +276,23 @@ class Float64CovarianceState:
             max_cos=max_cos,
             min_denom=min_denom,
         )
+
+    @torch.no_grad()
+    def downdate_matching(
+        self,
+        k_new: torch.Tensor,
+        cos_threshold: float = 0.85,
+        guard_eps: float = 1e-6,
+    ) -> DowndateResult:
+        """Find active keys with cos(k_new, k_old) > cos_threshold and apply guarded SM downdates.
+
+        Downdates the exact stored `k_old` vector (algebraic inverse of the prior update) and
+        marks it inactive so multi-hop A -> B -> C chains never double-downdate a key.
+        """
+        matched_ids, max_cos = self.find_matching_key_ids(k_new, cos_threshold=cos_threshold)
+        if not matched_ids:
+            return DowndateResult([], [], [], max_cos, None)
+        return self.downdate_by_ids(matched_ids, guard_eps=guard_eps, max_cos=max_cos)
 
 
 class EigenspaceDiagnostics:

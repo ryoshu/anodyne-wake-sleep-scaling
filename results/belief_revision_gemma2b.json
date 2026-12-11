@@ -1,0 +1,63 @@
+{
+  "config": {
+    "model": "unsloth/gemma-2-2b",
+    "layers": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "n_chains": 50,
+    "n_background": 500,
+    "stream_len": 650,
+    "beta": 1.0,
+    "ridge_lambda": 0.1,
+    "sm_weight": 0.05,
+    "guard_eps": 1e-06,
+    "norm_cap": 0.03,
+    "seed": 42
+  },
+  "methods": {
+    "online_c_inv": {
+      "n_chains": 50,
+      "latest_c_acc": 0.64,
+      "stale_a_reversion": 0.02,
+      "stale_b_reversion": 0.04,
+      "stale_ab_reversion": 0.06,
+      "latest_beats_stale_logit": 0.82,
+      "background_acc": 0.876,
+      "n_background": 500,
+      "regs": 14,
+      "n_reg": 100,
+      "wikitext_ppl": 24.539,
+      "downdate_stats": {
+        "total_matched": 0,
+        "total_downdated": 0,
+        "total_guard_skips": 0,
+        "min_denom": null
+      },
+      "total_elapsed_sec": 792.5
+    },
+    "coord_dd_090": {
+      "n_chains": 50,
+      "latest_c_acc": 0.58,
+      "stale_a_reversion": 0.04,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.04,
+      "latest_beats_stale_logit": 0.78,
+      "background_acc": 0.838,
+      "n_background": 500,
+      "regs": 13,
+      "n_reg": 100,
+      "wikitext_ppl": 28.591,
+      "downdate_stats": {
+        "total_matched": 505,
+        "total_downdated": 505,
+        "total_guard_skips": 0,
+        "min_denom": 0.00017684670432271954
+      },
+      "total_elapsed_sec": 592.3
+    }
+  }
+}

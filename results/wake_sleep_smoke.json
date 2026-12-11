@@ -1,0 +1,355 @@
+{
+  "config": {
+    "model": "unsloth/Llama-3.2-3B",
+    "layers": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "n_edits": 20,
+    "checkpoint_every": 10,
+    "beta": 1.0,
+    "ridge_lambda": 0.1,
+    "sm_weight": 0.05,
+    "norm_cap": 0.03,
+    "sleep_steps": 5,
+    "sleep_rank": 8,
+    "sleep_lr": 0.0002,
+    "seed": 42,
+    "base_wikitext_ppl": 10.404,
+    "base_arc_easy": 0.9
+  },
+  "methods": {
+    "online_c_inv": {
+      "checkpoints": [
+        {
+          "B": 10,
+          "old50_acc": 1.0,
+          "old50_para": 0.6,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 1.0,
+          "new50_para": 0.6,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.417,
+          "arc_easy": 0.9,
+          "phase": "wake",
+          "elapsed_sec": 29.7
+        },
+        {
+          "B": 20,
+          "old50_acc": 0.95,
+          "old50_para": 0.75,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.95,
+          "new50_para": 0.75,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.468,
+          "arc_easy": 0.9,
+          "phase": "wake",
+          "elapsed_sec": 38.4
+        }
+      ],
+      "sleep_diagnostics": [],
+      "cumulative_subspace": null,
+      "total_elapsed_sec": 38.4
+    },
+    "wake_sleep_500": {
+      "checkpoints": [
+        {
+          "B": 10,
+          "old50_acc": 1.0,
+          "old50_para": 0.6,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 1.0,
+          "new50_para": 0.6,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.417,
+          "arc_easy": 0.9,
+          "phase": "pre_sleep",
+          "elapsed_sec": 29.3
+        },
+        {
+          "B": 10,
+          "old50_acc": 1.0,
+          "old50_para": 0.6,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 1.0,
+          "new50_para": 0.6,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.429,
+          "arc_easy": 0.9,
+          "phase": "post_sleep",
+          "elapsed_sec": 40.7
+        },
+        {
+          "B": 20,
+          "old50_acc": 0.95,
+          "old50_para": 0.75,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.95,
+          "new50_para": 0.75,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.468,
+          "arc_easy": 0.9,
+          "phase": "pre_sleep",
+          "elapsed_sec": 49.9
+        },
+        {
+          "B": 20,
+          "old50_acc": 0.95,
+          "old50_para": 0.75,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.95,
+          "new50_para": 0.75,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.473,
+          "arc_easy": 0.9,
+          "phase": "post_sleep",
+          "elapsed_sec": 62.2
+        }
+      ],
+      "sleep_diagnostics": [
+        {
+          "abs_cosine_full": 0.00016,
+          "cosine_full": 1e-05,
+          "abs_cosine_top10": 0.00083,
+          "abs_cosine_bottom50": 0.00021,
+          "wake_top10_energy": 0.00015,
+          "wake_bottom50_energy": 0.97455,
+          "wake_c_weighted_ratio": 0.03857,
+          "sleep_top10_energy": 0.10137,
+          "sleep_bottom50_energy": 0.49865,
+          "sleep_c_weighted_ratio": 1.13824,
+          "B": 10,
+          "cycle": 1,
+          "probe_key_cosine_post_sleep": 0.99997
+        },
+        {
+          "abs_cosine_full": 0.00026,
+          "cosine_full": -0.00021,
+          "abs_cosine_top10": 0.00037,
+          "abs_cosine_bottom50": 0.00031,
+          "wake_top10_energy": 0.00015,
+          "wake_bottom50_energy": 0.97458,
+          "wake_c_weighted_ratio": 0.0384,
+          "sleep_top10_energy": 0.10171,
+          "sleep_bottom50_energy": 0.49896,
+          "sleep_c_weighted_ratio": 1.20853,
+          "B": 20,
+          "cycle": 2,
+          "probe_key_cosine_post_sleep": 0.99998
+        }
+      ],
+      "cumulative_subspace": {
+        "abs_cosine_full": 0.00026,
+        "cosine_full": -0.00014,
+        "abs_cosine_top10": 0.00044,
+        "abs_cosine_bottom50": 0.00033,
+        "wake_top10_energy": 0.00015,
+        "wake_bottom50_energy": 0.97458,
+        "wake_c_weighted_ratio": 0.0384,
+        "sleep_top10_energy": 0.10153,
+        "sleep_bottom50_energy": 0.49878,
+        "sleep_c_weighted_ratio": 1.18618
+      },
+      "total_elapsed_sec": 69.3
+    },
+    "wake_sleep_250": {
+      "checkpoints": [
+        {
+          "B": 10,
+          "old50_acc": 1.0,
+          "old50_para": 0.6,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 1.0,
+          "new50_para": 0.6,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.417,
+          "arc_easy": 0.9,
+          "phase": "pre_sleep",
+          "elapsed_sec": 29.5
+        },
+        {
+          "B": 10,
+          "old50_acc": 1.0,
+          "old50_para": 0.6,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 1.0,
+          "new50_para": 0.6,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.429,
+          "arc_easy": 0.9,
+          "phase": "post_sleep",
+          "elapsed_sec": 40.6
+        },
+        {
+          "B": 20,
+          "old50_acc": 0.95,
+          "old50_para": 0.75,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.95,
+          "new50_para": 0.75,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.468,
+          "arc_easy": 0.9,
+          "phase": "pre_sleep",
+          "elapsed_sec": 49.5
+        },
+        {
+          "B": 20,
+          "old50_acc": 0.95,
+          "old50_para": 0.75,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.95,
+          "new50_para": 0.75,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.473,
+          "arc_easy": 0.9,
+          "phase": "post_sleep",
+          "elapsed_sec": 61.2
+        }
+      ],
+      "sleep_diagnostics": [
+        {
+          "abs_cosine_full": 0.00016,
+          "cosine_full": 1e-05,
+          "abs_cosine_top10": 0.00083,
+          "abs_cosine_bottom50": 0.00021,
+          "wake_top10_energy": 0.00015,
+          "wake_bottom50_energy": 0.97455,
+          "wake_c_weighted_ratio": 0.03857,
+          "sleep_top10_energy": 0.10137,
+          "sleep_bottom50_energy": 0.49865,
+          "sleep_c_weighted_ratio": 1.13824,
+          "B": 10,
+          "cycle": 1,
+          "probe_key_cosine_post_sleep": 0.99997
+        },
+        {
+          "abs_cosine_full": 0.00026,
+          "cosine_full": -0.00021,
+          "abs_cosine_top10": 0.00037,
+          "abs_cosine_bottom50": 0.00031,
+          "wake_top10_energy": 0.00015,
+          "wake_bottom50_energy": 0.97458,
+          "wake_c_weighted_ratio": 0.0384,
+          "sleep_top10_energy": 0.10171,
+          "sleep_bottom50_energy": 0.49896,
+          "sleep_c_weighted_ratio": 1.20853,
+          "B": 20,
+          "cycle": 2,
+          "probe_key_cosine_post_sleep": 0.99998
+        }
+      ],
+      "cumulative_subspace": {
+        "abs_cosine_full": 0.00026,
+        "cosine_full": -0.00014,
+        "abs_cosine_top10": 0.00044,
+        "abs_cosine_bottom50": 0.00033,
+        "wake_top10_energy": 0.00015,
+        "wake_bottom50_energy": 0.97458,
+        "wake_c_weighted_ratio": 0.0384,
+        "sleep_top10_energy": 0.10153,
+        "sleep_bottom50_energy": 0.49878,
+        "sleep_c_weighted_ratio": 1.18618
+      },
+      "total_elapsed_sec": 67.9
+    },
+    "rls_edit": {
+      "checkpoints": [
+        {
+          "B": 10,
+          "old50_acc": 0.9,
+          "old50_para": 0.5,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.9,
+          "new50_para": 0.5,
+          "regs": 1,
+          "n_reg": 20,
+          "wikitext_ppl": 10.362,
+          "arc_easy": 0.9,
+          "phase": "wake",
+          "elapsed_sec": 28.4
+        },
+        {
+          "B": 20,
+          "old50_acc": 0.9,
+          "old50_para": 0.7,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.9,
+          "new50_para": 0.7,
+          "regs": 1,
+          "n_reg": 20,
+          "wikitext_ppl": 10.407,
+          "arc_easy": 0.9,
+          "phase": "wake",
+          "elapsed_sec": 36.0
+        }
+      ],
+      "sleep_diagnostics": [],
+      "cumulative_subspace": null,
+      "total_elapsed_sec": 36.0
+    },
+    "vr_whiten_lora": {
+      "checkpoints": [
+        {
+          "B": 10,
+          "old50_acc": 1.0,
+          "old50_para": 0.6,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 1.0,
+          "new50_para": 0.6,
+          "regs": 2,
+          "n_reg": 20,
+          "wikitext_ppl": 10.402,
+          "arc_easy": 0.9,
+          "phase": "wake",
+          "elapsed_sec": 7.7
+        },
+        {
+          "B": 20,
+          "old50_acc": 0.95,
+          "old50_para": 0.75,
+          "mid50_acc": null,
+          "mid50_para": null,
+          "new50_acc": 0.95,
+          "new50_para": 0.75,
+          "regs": 3,
+          "n_reg": 20,
+          "wikitext_ppl": 10.469,
+          "arc_easy": 0.9,
+          "phase": "wake",
+          "elapsed_sec": 15.7
+        }
+      ],
+      "sleep_diagnostics": [],
+      "cumulative_subspace": null,
+      "total_elapsed_sec": 15.7
+    }
+  }
+}

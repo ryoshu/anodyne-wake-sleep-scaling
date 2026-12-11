@@ -34,6 +34,9 @@ ALL_METHODS = [
     "online_c_inv",
     "online_c_inv_dd_085",
     "online_c_inv_dd_090",
+    "coord_dd_090",
+    "coord_dd_090_adapt10",
+    "coord_dd_unwrite_090",
     "rls_edit",
 ]
 
@@ -55,7 +58,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--beta", type=float, default=1.0)
     p.add_argument("--ridge-lambda", type=float, default=1e-1)
     p.add_argument("--sm-weight", type=float, default=0.05)
-    p.add_argument("--guard-eps", type=float, default=1e-3)
+    p.add_argument("--guard-eps", type=float, default=1e-6)
     p.add_argument("--norm-cap", type=float, default=0.03)
     p.add_argument("--wake-steps", type=int, default=5)
     p.add_argument("--wake-lr", type=float, default=5e-3)
@@ -153,6 +156,14 @@ def main() -> None:
         }
     )
 
+    base_p_inv: dict[int, torch.Tensor] | None = None
+    if any(m != "rls_edit" for m in args.methods):
+        print("Precomputing base float64 P_beta^{-1} once across layers...", flush=True)
+        base_p_inv = {
+            l: Float64CovarianceState(covs[l], ridge_lambda=args.ridge_lambda, beta=args.beta).p_inv
+            for l in layers
+        }
+
     for method in args.methods:
         print(f"\n==================== Running method: {method} ====================", flush=True)
         restore_orig()
@@ -160,25 +171,42 @@ def main() -> None:
         t0 = time.time()
 
         dd_tau: float | None = None
+        coordinated = False
+        use_unwrite = False
+        collision_steps: int | None = None
         if method == "online_c_inv_dd_085":
             dd_tau = 0.85
         elif method == "online_c_inv_dd_090":
             dd_tau = 0.90
+        elif method == "coord_dd_090":
+            dd_tau = 0.90
+            coordinated = True
+        elif method == "coord_dd_090_adapt10":
+            dd_tau = 0.90
+            coordinated = True
+            collision_steps = 10
+        elif method == "coord_dd_unwrite_090":
+            dd_tau = 0.90
+            coordinated = True
+            use_unwrite = True
 
         cov_states = None
         rls_states = None
+        rank1_bank = {} if use_unwrite else None
         if method == "rls_edit":
             rls_states = {
                 l: RLSEditLayerState(covs[l], weight_lambda=args.rls_lambda, anchor_mu=args.rls_mu)
                 for l in layers
             }
         else:
+            assert base_p_inv is not None
             cov_states = {
                 l: Float64CovarianceState(
                     covs[l],
                     ridge_lambda=args.ridge_lambda,
                     beta=args.beta,
                     track_keys=(dd_tau is not None),
+                    p_inv_init=base_p_inv[l],
                 )
                 for l in layers
             }
@@ -201,6 +229,10 @@ def main() -> None:
                     online_update=True,
                     downdate_cos_threshold=dd_tau,
                     downdate_guard_eps=args.guard_eps,
+                    coordinated_entry_layer=coordinated,
+                    collision_steps=collision_steps,
+                    rank1_bank=rank1_bank,
+                    edit_id=idx,
                     fact_seed=args.seed * 10000 + idx,
                 )
                 for dr in info.downdate_results.values():
@@ -227,6 +259,8 @@ def main() -> None:
                     max_norm_ratio=args.norm_cap,
                 )
 
+            if idx % 50 == 0:
+                _free()
             if idx % 100 == 0 or idx == len(stream):
                 print(f"[{method}] Processed {idx}/{len(stream)} edits ({time.time() - t0:.1f}s)", flush=True)
 
@@ -253,6 +287,18 @@ def main() -> None:
         payload["methods"][method] = metrics
         args.output.write_text(json.dumps(payload, indent=2))
         print(f"Saved results for {method} -> {args.output}", flush=True)
+
+        # Explicitly release large float64/MPS state before next method
+        if cov_states is not None:
+            for st in cov_states.values():
+                st.release()
+            cov_states = None
+        if rls_states is not None:
+            for st in rls_states.values():
+                st.release()
+            rls_states = None
+        rank1_bank = None
+        _free()
 
 
 if __name__ == "__main__":

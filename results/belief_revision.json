@@ -1,0 +1,163 @@
+{
+  "config": {
+    "model": "unsloth/Llama-3.2-3B",
+    "layers": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "n_chains": 50,
+    "n_background": 500,
+    "stream_len": 650,
+    "beta": 1.0,
+    "ridge_lambda": 0.1,
+    "sm_weight": 0.05,
+    "guard_eps": 1e-06,
+    "norm_cap": 0.03,
+    "seed": 42
+  },
+  "methods": {
+    "online_c_inv": {
+      "n_chains": 50,
+      "latest_c_acc": 0.68,
+      "stale_a_reversion": 0.06,
+      "stale_b_reversion": 0.04,
+      "stale_ab_reversion": 0.1,
+      "latest_beats_stale_logit": 0.84,
+      "background_acc": 0.886,
+      "n_background": 500,
+      "regs": 15,
+      "n_reg": 100,
+      "wikitext_ppl": 31.22,
+      "downdate_stats": {
+        "total_matched": 0,
+        "total_downdated": 0,
+        "total_guard_skips": 0,
+        "min_denom": null
+      },
+      "total_elapsed_sec": 337.1
+    },
+    "online_c_inv_dd_085": {
+      "n_chains": 50,
+      "latest_c_acc": 0.68,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.04,
+      "stale_ab_reversion": 0.04,
+      "latest_beats_stale_logit": 0.92,
+      "background_acc": 0.906,
+      "n_background": 500,
+      "regs": 12,
+      "n_reg": 100,
+      "wikitext_ppl": 21.362,
+      "downdate_stats": {
+        "total_matched": 286,
+        "total_downdated": 286,
+        "total_guard_skips": 0,
+        "min_denom": 0.0004618994588116987
+      },
+      "total_elapsed_sec": 356.4
+    },
+    "online_c_inv_dd_090": {
+      "n_chains": 50,
+      "latest_c_acc": 0.54,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 0.9,
+      "background_acc": 0.914,
+      "n_background": 500,
+      "regs": 13,
+      "n_reg": 100,
+      "wikitext_ppl": 18.424,
+      "downdate_stats": {
+        "total_matched": 287,
+        "total_downdated": 287,
+        "total_guard_skips": 0,
+        "min_denom": 0.0004618994588116987
+      },
+      "total_elapsed_sec": 357.6
+    },
+    "rls_edit": {
+      "n_chains": 50,
+      "latest_c_acc": 0.58,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 0.92,
+      "background_acc": 0.62,
+      "n_background": 500,
+      "regs": 42,
+      "n_reg": 100,
+      "wikitext_ppl": 63.394,
+      "downdate_stats": {
+        "total_matched": 0,
+        "total_downdated": 0,
+        "total_guard_skips": 0,
+        "min_denom": null
+      },
+      "total_elapsed_sec": 282.7
+    },
+    "coord_dd_090": {
+      "n_chains": 50,
+      "latest_c_acc": 0.78,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 0.96,
+      "background_acc": 0.912,
+      "n_background": 500,
+      "regs": 13,
+      "n_reg": 100,
+      "wikitext_ppl": 19.265,
+      "downdate_stats": {
+        "total_matched": 505,
+        "total_downdated": 505,
+        "total_guard_skips": 0,
+        "min_denom": 0.0003740910825544841
+      },
+      "total_elapsed_sec": 383.1
+    },
+    "coord_dd_unwrite_090": {
+      "n_chains": 50,
+      "latest_c_acc": 0.62,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.0,
+      "stale_ab_reversion": 0.0,
+      "latest_beats_stale_logit": 0.94,
+      "background_acc": 0.888,
+      "n_background": 500,
+      "regs": 13,
+      "n_reg": 100,
+      "wikitext_ppl": 18.87,
+      "downdate_stats": {
+        "total_matched": 505,
+        "total_downdated": 505,
+        "total_guard_skips": 0,
+        "min_denom": 0.0004618994588116987
+      },
+      "total_elapsed_sec": 422.3
+    },
+    "coord_dd_090_adapt10": {
+      "n_chains": 50,
+      "latest_c_acc": 0.76,
+      "stale_a_reversion": 0.0,
+      "stale_b_reversion": 0.02,
+      "stale_ab_reversion": 0.02,
+      "latest_beats_stale_logit": 0.94,
+      "background_acc": 0.87,
+      "n_background": 500,
+      "regs": 11,
+      "n_reg": 100,
+      "wikitext_ppl": 24.21,
+      "downdate_stats": {
+        "total_matched": 505,
+        "total_downdated": 505,
+        "total_guard_skips": 0,
+        "min_denom": 0.0004618994588116987
+      },
+      "total_elapsed_sec": 577.9
+    }
+  }
+}
