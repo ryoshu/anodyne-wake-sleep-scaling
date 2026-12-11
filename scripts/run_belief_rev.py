@@ -35,6 +35,9 @@ ALL_METHODS = [
     "online_c_inv_dd_085",
     "online_c_inv_dd_090",
     "coord_dd_090",
+    "coord_dd_090_a025",
+    "coord_dd_090_a050",
+    "coord_dd_090_a075",
     "coord_dd_090_adapt10",
     "coord_dd_unwrite_090",
     "rls_edit",
@@ -171,6 +174,7 @@ def main() -> None:
         t0 = time.time()
 
         dd_tau: float | None = None
+        dd_alpha: float = 1.0
         coordinated = False
         use_unwrite = False
         collision_steps: int | None = None
@@ -180,6 +184,18 @@ def main() -> None:
             dd_tau = 0.90
         elif method == "coord_dd_090":
             dd_tau = 0.90
+            coordinated = True
+        elif method == "coord_dd_090_a025":
+            dd_tau = 0.90
+            dd_alpha = 0.25
+            coordinated = True
+        elif method == "coord_dd_090_a050":
+            dd_tau = 0.90
+            dd_alpha = 0.50
+            coordinated = True
+        elif method == "coord_dd_090_a075":
+            dd_tau = 0.90
+            dd_alpha = 0.75
             coordinated = True
         elif method == "coord_dd_090_adapt10":
             dd_tau = 0.90
@@ -229,6 +245,7 @@ def main() -> None:
                     online_update=True,
                     downdate_cos_threshold=dd_tau,
                     downdate_guard_eps=args.guard_eps,
+                    downdate_alpha=dd_alpha,
                     coordinated_entry_layer=coordinated,
                     collision_steps=collision_steps,
                     rank1_bank=rank1_bank,

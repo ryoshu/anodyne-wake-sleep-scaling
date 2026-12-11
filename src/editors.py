@@ -97,6 +97,7 @@ def train_wake_lora_step(
     online_update: bool = True,
     downdate_cos_threshold: float | None = None,
     downdate_guard_eps: float = 1e-6,
+    downdate_alpha: float = 1.0,
     coordinated_entry_layer: bool = False,
     collision_steps: int | None = None,
     rank1_bank: dict[int, dict[int, tuple[torch.Tensor, torch.Tensor]]] | None = None,
@@ -127,7 +128,7 @@ def train_wake_lora_step(
             for l in layers:
                 if matched_ids:
                     downdate_results[l] = cov_states[l].downdate_by_ids(
-                        matched_ids, guard_eps=downdate_guard_eps, max_cos=max_cos
+                        matched_ids, guard_eps=downdate_guard_eps, max_cos=max_cos, damping_alpha=downdate_alpha
                     )
                 else:
                     downdate_results[l] = DowndateResult([], [], [], max_cos, None)

@@ -356,6 +356,87 @@ def make_fig5_causal_and_factorial(causal: dict, fact_data: dict, out_path: Path
     plt.close(fig)
 
 
+def make_fig6_pareto_and_decomp(pareto_data: dict, out_path: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.3), constrained_layout=True)
+
+    # Panel (a): Matched-recovery Pareto frontier (WT2 PPL vs All-1,000 Retention)
+    ax = axes[0]
+    pre = pareto_data["pre_sleep"]
+    par = pareto_data["pareto"]
+
+    specs = [
+        ("high_var", "#1b9e77", "-", "o", "High-Var (Top-25%, lr=2e-4)"),
+        ("random", "#2b8cbe", "--", "s", "Random (25%, lr=2e-4)"),
+        ("unconstrained", "#7570b3", "-.", "^", "Unconstrained (lr=2e-4)"),
+        ("low_var_lr2e4", "#e6ab02", ":", "D", "Low-Var (Bot-25%, lr=2e-4)"),
+        ("low_var_lr6e4", "#d95f02", "-", "v", "Low-Var (Bot-25%, lr=6e-4)"),
+    ]
+    for key, color, ls, marker, label in specs:
+        pts = par[key]
+        xs = [pre["wt2_ppl"]] + [p["wt2_ppl"] for p in pts]
+        ys = [pre["all_acc"] * 100.0] + [p["all_acc"] * 100.0 for p in pts]
+        ax.plot(xs, ys, color=color, linestyle=ls, marker=marker, markersize=5, linewidth=2.0, label=label)
+
+    # Annotate matched-recovery endpoints around WT2 ~ 11.1
+    hv_end = par["high_var"][-1]
+    lv_end = par["low_var_lr6e4"][-1]
+    ax.annotate(
+        f"High-Var: {hv_end['all_acc']*100:.1f}%\n($\\|\\Delta W\\|=1.14$)",
+        xy=(hv_end["wt2_ppl"], hv_end["all_acc"] * 100.0),
+        xytext=(13.0, 86.2),
+        arrowprops={"arrowstyle": "->", "color": "#1b9e77", "lw": 1.2},
+        fontsize=8,
+        color="#1b9e77",
+        fontweight="bold",
+    )
+    ax.annotate(
+        f"Low-Var: {lv_end['all_acc']*100:.1f}%\n($\\|\\Delta W\\|=8.65$, 7.6×)",
+        xy=(lv_end["wt2_ppl"], lv_end["all_acc"] * 100.0),
+        xytext=(13.5, 81.8),
+        arrowprops={"arrowstyle": "->", "color": "#d95f02", "lw": 1.2},
+        fontsize=8,
+        color="#d95f02",
+        fontweight="bold",
+    )
+    ax.invert_xaxis()
+    ax.set_xlabel("Achieved WikiText-2 PPL (lower / right = stronger recovery)")
+    ax.set_ylabel("Full-Stream Retention on All 1,000 Edits (%)")
+    ax.set_ylim(80, 92)
+    ax.set_title("(a) Matched-Recovery Pareto Frontier (B = 1,000)")
+    ax.legend(loc="lower left", fontsize=7.8, frameon=True, framealpha=0.9)
+
+    # Panel (b): Signed Parallel vs Perpendicular Decomposition
+    ax = axes[1]
+    dec = pareto_data["signed_decomposition"]
+    groups = ["WT2 Sleep\n(Unconstrained)", "C4 Sleep\n(Cross-Corpus)"]
+    x = np.arange(2)
+    w = 0.2
+    pre_vals = [pre["wt2_ppl"], pre["wt2_ppl"]]
+    par_vals = [dec["unconstrained"]["parallel_only"]["wt2_ppl"], dec["cross_corpus_c4"]["parallel_only"]["wt2_ppl"]]
+    perp_vals = [dec["unconstrained"]["perp_only"]["wt2_ppl"], dec["cross_corpus_c4"]["perp_only"]["wt2_ppl"]]
+    full_vals = [dec["unconstrained"]["full"]["wt2_ppl"], dec["cross_corpus_c4"]["full"]["wt2_ppl"]]
+
+    ax.bar(x - 1.5 * w, pre_vals, w, color="#999999", label="Pre-Sleep (24.90)")
+    ax.bar(x - 0.5 * w, par_vals, w, color="#d95f02", label="Parallel Only ($\\Delta W_s^\\parallel$, 0% recovery)")
+    ax.bar(x + 0.5 * w, perp_vals, w, color="#1b9e77", label="Perp Only ($\\Delta W_s^\\perp$, ~100% recovery)")
+    ax.bar(x + 1.5 * w, full_vals, w, color="#2b8cbe", label="Full Sleep ($\\Delta W_s$)")
+
+    for i in range(2):
+        ax.text(x[i] - 0.5 * w, par_vals[i] + 0.5, f"{par_vals[i]:.2f}", ha="center", va="bottom", fontsize=8)
+        ax.text(x[i] + 0.5 * w, perp_vals[i] + 0.5, f"{perp_vals[i]:.2f}", ha="center", va="bottom", fontsize=8, fontweight="bold")
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(groups)
+    ax.set_ylabel("WikiText-2 Perplexity (lower is better)")
+    ax.set_ylim(0, 30)
+    ax.set_title("(b) Parallel Reversal vs. Perpendicular Compensation")
+    ax.legend(loc="upper right", fontsize=7.8, frameon=True, framealpha=0.9)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main() -> None:
     _style()
     ws_path = Path("results/wake_sleep_b2000.json")
@@ -363,6 +444,7 @@ def main() -> None:
     gemma_ws_path = Path("results/wake_sleep_gemma2b_b2000.json")
     causal_path = Path("results/causal_ablation_b1000.json")
     fact_path = Path("results/factorial_and_unified_b500.json")
+    pareto_path = Path("results/pareto_and_decomp_b1000.json")
     fig_dir = Path("figures")
 
     if ws_path.exists():
@@ -388,6 +470,13 @@ def main() -> None:
             fig_dir / "fig5_causal_and_factorial.png",
         )
         print("Saved fig5_causal_and_factorial.png")
+
+    if pareto_path.exists():
+        make_fig6_pareto_and_decomp(
+            json.loads(pareto_path.read_text()),
+            fig_dir / "fig6_pareto_and_decomp.png",
+        )
+        print("Saved fig6_pareto_and_decomp.png")
 
 
 if __name__ == "__main__":

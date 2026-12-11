@@ -241,8 +241,13 @@ class Float64CovarianceState:
         key_ids: Sequence[int],
         guard_eps: float = 1e-6,
         max_cos: float = 1.0,
+        damping_alpha: float = 1.0,
     ) -> DowndateResult:
-        """Apply guarded float64 SM downdates for explicit active `key_id`s (coordinated across layers)."""
+        """Apply guarded float64 SM downdates for explicit active `key_id`s (coordinated across layers).
+
+        When `damping_alpha < 1.0`, removes `alpha * w` and retains residual `(1 - alpha) * w` in
+        the active key registry so repeated revisions remain algebraically exact.
+        """
         id_set = set(key_ids)
         by_id = {ak.key_id: ak for ak in self.active_keys if ak.active and ak.key_id in id_set}
 
@@ -250,18 +255,25 @@ class Float64CovarianceState:
         downdated_ids: list[int] = []
         skipped_guard_ids: list[int] = []
         min_denom: float | None = None
+        alpha = float(damping_alpha)
 
         for kid in key_ids:
             ak = by_id.get(kid)
             if ak is None:
                 continue
             matched_ids.append(ak.key_id)
+            dw = alpha * ak.weight
             u = self.p_inv @ ak.vector
-            denom = 1.0 - ak.weight * float(torch.dot(ak.vector, u).item())
+            denom = 1.0 - dw * float(torch.dot(ak.vector, u).item())
             min_denom = denom if min_denom is None else min(min_denom, denom)
             if denom > guard_eps:
-                self.p_inv.addr_(u, u, alpha=(ak.weight / denom))
-                ak.active = False
+                self.p_inv.addr_(u, u, alpha=(dw / denom))
+                rem = ak.weight - dw
+                if rem <= 1e-9 or alpha >= 1.0 - 1e-9:
+                    ak.weight = 0.0
+                    ak.active = False
+                else:
+                    ak.weight = rem
                 self._dirty = True
                 self.n_downdates += 1
                 downdated_ids.append(ak.key_id)
