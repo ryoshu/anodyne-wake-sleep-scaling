@@ -571,11 +571,8 @@ def train_vr_whiten_lora_step(
     target = torch.tensor([tid], device=device, dtype=torch.long)
     enc = tokenizer(fact.prompt, return_tensors="pt", add_special_tokens=True).to(device)
 
-    has_collision = any(len(dr.downdated_ids) > 0 for dr in downdate_results.values())
-    n_steps = collision_steps if (collision_steps is not None and has_collision) else steps
-
     try:
-        for _ in range(n_steps):
+        for _ in range(steps):
             opt.zero_grad(set_to_none=True)
             logits = model(**enc, use_cache=False).logits[:, -1, :].float()
             F.cross_entropy(logits, target).backward()

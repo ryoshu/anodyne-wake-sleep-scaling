@@ -301,11 +301,68 @@ def make_fig4_gemma(gemma_ws: dict, out_path: Path) -> None:
     plt.close(fig)
 
 
+def make_fig5_causal_and_factorial(causal: dict, fact_data: dict, out_path: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.4), constrained_layout=True)
+
+    # Panel (a): Causal spectral ablation (matched-norm forks from B=1,000 + cross-corpus C4)
+    ax = axes[0]
+    pre = causal["pre_sleep"]
+    forks = causal["forks"]
+    labels = ["Pre-Sleep\n(B=1,000)", "Low-Var\n(Bot-25%)", "Unconstr.\n(WT2)", "Random\n(25%)", "High-Var\n(Top-25%)", "Cross-Corpus\n(C4 Sleep)"]
+    entries = [
+        pre,
+        forks["sleep_low_var"]["matched_norm"],
+        forks["sleep_unconstrained"]["raw"],
+        forks["sleep_random"]["matched_norm"],
+        forks["sleep_high_var"]["matched_norm"],
+        forks["sleep_cross_corpus_c4"]["raw"],
+    ]
+    x = np.arange(len(labels))
+    w = 0.27
+    ax.bar(x - w, [e["wt2_ppl"] for e in entries], w, color="#2b8cbe", label="WikiText-2 PPL")
+    ax.bar(x, [e["c4_ppl"] for e in entries], w, color="#1b9e77", label="C4 Web-Text PPL")
+    ax.bar(x + w, [e["kl_vs_base"] * 30.0 for e in entries], w, color="#d95f02", label="KL vs. Base (×30)")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=8.5)
+    ax.set_ylabel("Perplexity / Scaled KL (lower is better)")
+    ax.set_ylim(0, 41)
+    ax.set_title("(a) Causal Spectral Ablation (Matched 25% Dim & Norm, B=1,000)")
+    ax.legend(loc="upper right", fontsize=8, frameon=True, framealpha=0.9)
+
+    # Panel (b): 5x2 Baseline x Sleep Factorial (Full B=500 retention: No Sleep vs With Sleep)
+    ax = axes[1]
+    fact = fact_data["factorial"]
+    ed_order = ["std_lora", "rls_edit", "beta_05", "vr_whiten_lora", "online_c_inv"]
+    ed_labels = ["Std LoRA\n($\\beta=0$)", "RLSEdit\n(IJCAI '26)", "Dense\n($\\beta=0.5$)", "VR-Whiten\nLoRA", "Online $C^{-1}$\n($\\beta=1.0$)"]
+    no_s = [fact[e]["no_sleep"]["all_edits_acc"] * 100.0 for e in ed_order]
+    wi_s = [fact[e]["with_sleep"]["all_edits_acc"] * 100.0 for e in ed_order]
+    x2 = np.arange(len(ed_order))
+    w2 = 0.35
+    b1 = ax.bar(x2 - w2 / 2, no_s, w2, color="#7570b3", alpha=0.85, label="Without Sleep (All 500)")
+    b2 = ax.bar(x2 + w2 / 2, wi_s, w2, color="#1b9e77", label="With Sleep (2 Cycles, +10s)")
+    for i, (v0, v1) in enumerate(zip(no_s, wi_s)):
+        delta = v1 - v0
+        color = "#d95f02" if delta < -1.0 else "#1b9e77"
+        ax.text(x2[i] + w2 / 2, v1 + 1.2, f"{delta:+.1f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=color)
+    ax.set_xticks(x2)
+    ax.set_xticklabels(ed_labels, fontsize=8.5)
+    ax.set_ylabel("Full-Stream Retention on All 500 Edits (%)")
+    ax.set_ylim(60, 96)
+    ax.set_title("(b) Baseline × Sleep Factorial (B=500): Retention Change")
+    ax.legend(loc="lower right", fontsize=8, frameon=True, framealpha=0.9)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main() -> None:
     _style()
     ws_path = Path("results/wake_sleep_b2000.json")
     br_path = Path("results/belief_revision.json")
     gemma_ws_path = Path("results/wake_sleep_gemma2b_b2000.json")
+    causal_path = Path("results/causal_ablation_b1000.json")
+    fact_path = Path("results/factorial_and_unified_b500.json")
     fig_dir = Path("figures")
 
     if ws_path.exists():
@@ -323,6 +380,14 @@ def main() -> None:
         gemma_ws = json.loads(gemma_ws_path.read_text())
         make_fig4_gemma(gemma_ws, fig_dir / "fig4_gemma_replication.png")
         print("Saved fig4_gemma_replication.png")
+
+    if causal_path.exists() and fact_path.exists():
+        make_fig5_causal_and_factorial(
+            json.loads(causal_path.read_text()),
+            json.loads(fact_path.read_text()),
+            fig_dir / "fig5_causal_and_factorial.png",
+        )
+        print("Saved fig5_causal_and_factorial.png")
 
 
 if __name__ == "__main__":
