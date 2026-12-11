@@ -5,12 +5,14 @@
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
 \usepackage{microtype}
-\usepackage{amsmath,amssymb}
+\usepackage{amsmath,amssymb,amsthm}
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{hyperref}
 \usepackage[round]{natbib}
 \usepackage{xcolor}
+
+\newtheorem{proposition}{Proposition}
 
 \graphicspath{{../figures/}{figures/}}
 
@@ -21,7 +23,7 @@
   urlcolor=blue!60!black
 }
 
-\title{\textbf{Geometric Wake--Sleep: Subspace Separation Enables Continual Knowledge Editing in Dense Language Models}}
+\title{\textbf{Geometric Wake--Sleep: Functional Compensation in Continual Knowledge Editing of Dense Language Models}}
 \author{
   Ricky Bacon \\
   Independent Researcher \\
@@ -34,13 +36,13 @@
 \maketitle
 
 \begin{abstract}
-Continual knowledge editing in dense language models requires acquiring new facts without catastrophic interference, recovering general capabilities, and revising previously acquired knowledge. We investigate whether activation covariance provides a geometric basis for separating these operations within shared model parameters.
+Continual knowledge editing in dense language models requires acquiring new facts, preserving existing knowledge, and recovering general capabilities within shared parameters. We investigate whether activation geometry provides a functional basis for coordinating these operations without architectural expansion or explicit factual replay.
 
-We introduce \textbf{Geometric Wake--Sleep}, which alternates online inverse-covariance-conditioned low-rank editing (\textbf{Wake}) with periodic self-supervised language-model recovery (\textbf{Sleep}). Across $2{,}000$ sequential CounterFact edits on \texttt{Llama-3.2-3B} ($3$ independent permutations) and \texttt{Gemma-2-2B} (layers 6--10 \texttt{mlp.down\_proj}), periodic recovery reduces WikiText-2 perplexity by $4.22\times$ on Llama ($62.31 \pm 6.46 \to 14.76 \pm 0.46$; C4 OOD perplexity $5.33\times$ lower: $159.91 \pm 65.53 \to 30.00 \pm 1.63$) and $8.28\times$ on Gemma ($137.63 \to 16.62$), while improving or preserving full $2{,}000$-edit canonical recall ($88.8 \pm 1.3\%$ vs.\ $87.9 \pm 1.3\%$) and distractor-stripped paraphrase recall ($79.5 \pm 2.8\%$ vs.\ $79.3 \pm 2.0\%$) on Llama and preserving $+6.7$ to $+9.0$ pts on ARC-Easy.
+We introduce \textbf{Geometric Wake--Sleep}, alternating online inverse-covariance-conditioned low-rank editing (\textbf{Wake}) with periodic self-supervised language-model recovery (\textbf{Sleep}). Across $2{,}000$ sequential CounterFact edits on \texttt{Llama-3.2-3B} and \texttt{Gemma-2-2B} (layers 6--10 \texttt{mlp.down\_proj}), periodic recovery reduces WikiText-2 perplexity by factors of $4.22\times$ and $8.28\times$ relative to editing alone. Across three independent Llama edit permutations, recovery preserves comparable full-stream canonical and paraphrase recall while substantially reducing both in-distribution and out-of-distribution (C4) language-modeling degradation.
 
-Spectral measurements reveal consistent separation between editing and recovery updates across both architectures ($1{,}205\times$ and $2{,}383\times$ covariance-weighted perturbation-energy ratios). Matched-recovery Pareto sweeps from an identical $B = 1{,}000$ checkpoint establish that forcing low-variance recovery to match high-variance perplexity ($\text{WT2} \approx 11.1$) requires $7.6\times$ larger parameter displacement ($\|\Delta W\|_F = 8.65$ vs.\ $1.14$) and destroys $2.6\times\text{--}3.7\times$ more edited facts ($81.6\%$ vs.\ $87.7\%\text{--}89.1\%$). Decomposing recovery updates into components parallel ($\Delta W_s^\parallel$) and perpendicular ($\Delta W_s^\perp$) to cumulative Wake shows that $\Delta W_s^\perp$ accounts for $\sim 100\%$ of both WikiText-2 and cross-corpus C4 recovery ($0\%$ from parallel weight reversal), establishing perpendicular functional compensation. In a $5 \times 2$ Baseline $\times$ Sleep factorial ($B = 500$), online inverse-covariance conditioning achieves the strongest combined retention ($87.4\%$) and recovery ($11.91$ WT2 PPL) with minimal immediate factual turnover ($2$ forgotten, $3$ rescued).
+Controlled spectral interventions on a $B = 1{,}000$ checkpoint reveal an asymmetric recovery--retention trade-off. At approximately matched perplexity, low-variance recovery requires $7.6\times$ greater parameter displacement than high-variance recovery ($5.7\times$ greater than random-subspace recovery) and produces substantially greater factual forgetting. Decomposing recovery updates relative to cumulative editing displacement further demonstrates that their perpendicular component reproduces essentially all measured recovery on both WikiText-2 and cross-corpus C4 recovery conditions, providing evidence of functional compensation rather than simple reversal of cumulative weight changes.
 
-For conflicting sequential edits ($A \to B \to C$), we identify a downstream representational drift failure mode (the \emph{moving-key} problem) and introduce entry-layer coordinated constraint revision via guarded \texttt{float64} Sherman--Morrison downdating. This improves latest-target recall on Llama ($68.0\% \to 78.0\%$, eliminating stale $A/B$ reversion) and interoperates with periodic recovery ($11.36$ WT2 PPL vs.\ $11.27$ base), although revision effectiveness remains architecture-dependent on Gemma. These findings provide evidence that activation geometry can support functionally compatible modes of continual adaptation within fixed dense model parameters, without architectural expansion or explicit factual replay.
+For conflicting sequential edits ($A \to B \to C$), we identify a downstream representational drift failure mode and introduce entry-layer coordinated constraint revision. This improves latest-target recall on Llama and interoperates with periodic recovery, although revision effectiveness remains architecture-dependent and is not restored by the tested damping configurations on Gemma. Our findings demonstrate that activation geometry can support distinct, functionally compatible modes of continual adaptation within shared dense model parameters, while exposing limits to their compatibility.
 \end{abstract}
 
 \section{Introduction and Research Questions}
@@ -49,35 +51,28 @@ Much of continual learning treats catastrophic interference as a problem of prot
 We organize our investigation around three falsifiable research questions:
 \begin{description}
   \item[RQ1 (Recoverability):] Can periodic unlabeled self-supervised language-model training repeatedly restore general language-modeling and task performance across $B = 2{,}000$ sequential dense edits without rehearsing previously edited facts?
-  \item[RQ2 (Geometric Compatibility):] Do high-variance activation directions enable substantially more effective general capability recovery at comparable net factual retention than low-variance directions, and how does this recovery--retention trade-off behave across corpora and editors?
+  \item[RQ2 (Geometric Compatibility):] Do high-variance activation directions enable substantially more effective general capability recovery at comparable net factual retention than low-variance directions, and does recovery operate via perpendicular functional compensation rather than weight reversal?
   \item[RQ3 (Revisability):] When sequential edits conflict ($A \to B \to C$), can a stable entry-layer representation coordinate selective removal of obsolete geometric constraints despite downstream representational drift, and interoperate with periodic recovery?
 \end{description}
 
 \paragraph{Theoretical intuition: activation geometry as a functional coordinate system.}
-Consider two competing objectives on shared weights $W$: a factual edit objective $\mathcal{L}_{\mathrm{fact}}(W)$ and a general language-modeling objective $\mathcal{L}_{\mathrm{lang}}(W)$. Locally, $\Delta \mathcal{L}_{\mathrm{lang}} \approx g^\top \Delta w + \frac{1}{2}\Delta w^\top H \Delta w$. For a linear layer, structured curvature approximations such as K-FAC~\citep{martens2015kfac} factor the Fisher/Hessian into Kronecker form $H \approx C \otimes G$, where $C = \mathbb{E}[k k^\top]$ captures input activation second moments and $G$ captures output-side curvature. Without claiming that $C$ equals the Hessian or that our update implements natural gradient, input covariance $C$ provides an inexpensive proxy for the input-side functional sensitivity of $\mathcal{L}_{\mathrm{lang}}$. Our central claim is that \emph{periodic self-supervised recovery can exploit activation geometry to compensate for functional damage caused by continual factual acquisition without necessarily reversing or erasing that acquisition}.
+Consider two competing objectives on shared weights $W$: a factual edit objective $\mathcal{L}_{\mathrm{fact}}(W)$ and a general language-modeling objective $\mathcal{L}_{\mathrm{lang}}(W)$. Locally, $\Delta \mathcal{L}_{\mathrm{lang}} \approx g^\top \Delta w + \frac{1}{2}\Delta w^\top H \Delta w$. For a linear layer, structured curvature approximations such as K-FAC factor the Hessian into Kronecker form $H \approx C \otimes G$, where $C = \mathbb{E}[k k^\top]$ captures input activation second moments and $G$ captures output-side curvature. Without claiming that $C$ equals the Hessian or that our update implements natural gradient, input covariance $C$ provides an inexpensive proxy for the input-side functional sensitivity of $\mathcal{L}_{\mathrm{lang}}$. Continual learning can exploit this unequal functional sensitivity across activation space so that acquisition and recovery coexist within shared dense weights.
 
 \paragraph{Related work and positioning.}
-\emph{Activation-space continual learning.}
-Constraining updates via input-activation geometry has a rich lineage, including Orthogonal Weight Modification (OWM)~\citep{zeng2019owm}, Orthogonal Gradient Descent (OGD)~\citep{farajtabar2020ogd}, feature-covariance null-space optimization~\citep{wang2021nullspace}, Gradient Projection Memory (GPM)~\citep{saha2021gpm}, stability--plasticity feature-space decoupling~\citep{zhao2023rethinking}, and causal studies of task-relevant versus irrelevant activation subspaces~\citep{anthes2025keepmoving}, alongside parameter-space task arithmetic~\citep{ilharco2023taskarithmetic}. We do \emph{not} claim novelty for individual linear-algebraic primitives (Sherman--Morrison updates/downdates~\citep{sherman1950adjustment} or inverse-covariance projectors).
-
-\emph{Sequential LLM editing, post-edit decay, and spectral LoRA.}
-Sequential knowledge editing suffers gradual and catastrophic forgetting as edit horizons grow~\citep{gupta2024scale}, motivating locate-then-edit covariance constraints (ROME/MEMIT~\citep{meng2022rome,meng2023memit}, AlphaEdit~\citep{fang2025alphaedit}), soft recursive least-squares (RLSEdit~\citep{wang2026rlsedit}), sketched right-whitening (VR-WhitenLoRA~\citep{wang2026vrwhitenlora}), and geometry-aware regularization (GEdit~\citep{liu2026gedit}, batch-equivalent sequential editing~\citep{liu2026rethinking}). Because regularized sequential editing has been scaled to $10{,}000$ edits~\citep{gupta2025regularization}, we position our $B = 2{,}000$ horizon around \emph{repeated self-supervised recovery} rather than as a scale record, and contrast our dense parametric approach with retrieval and decoding-time suppression (LightEdit~\citep{jung2026lightedit}). Complementary studies show that edited knowledge decays rapidly under subsequent fine-tuning~\citep{wen2025retention,cheng2025decay}, motivating layer freezing or paraphrase augmentation; we instead examine recovery \emph{inside the exact same edited layers} without factual rehearsal. Spectral LoRA analyses further link forgetting to weight-matrix singular directions (``intruder dimensions''~\citep{shuttleworth2024lora} and over-amplified directions~\citep{liang2026oad}); we explicitly distinguish the \emph{right-hand eigenbasis of input activation covariance $C$} from the \emph{singular vectors of the weight matrix $W$}, as these geometries are not interchangeable.
-
-\emph{Sleep-inspired consolidation and HSE as system-level comparator.}
-While our Wake--Sleep terminology echoes~\citet{hinton1995wakesleep}, the underlying algorithms are distinct. Biologically inspired sleep replay has been shown to reorganize shared synaptic weights in spiking networks~\citep{golden2022sleep}, and \citet{behrouz2026sleep} apply wake--sleep consolidation to LLMs via upward distillation and synthetic dreaming into expanded/sparse parameters; by contrast, Geometric Wake--Sleep operates strictly inside fixed dense layers using ordinary unlabeled external text. Our closest system-level comparator is \textbf{Hippocampal-like Sequential Editing (HSE)}~\citep{fang2025hse}, which combines selective unlearning, Fisher-information-guided editing, and parametric replay for continual knowledge updates. We do \emph{not} claim the acquisition/consolidation/revision decomposition itself as novel; rather, whereas HSE relies on parametric replay and unlearning to erase obsolete knowledge, Geometric Wake--Sleep investigates whether inverse-covariance acquisition, external-text self-supervised recovery, and entry-layer coordinated \emph{constraint revision} (removing geometric protection without historical weight reversal) can coexist inside shared dense weights, addressing the moving-key failure mode in sequential belief revision~\citep{hase2024fundamental,zhong2023mquake}.
+We do \emph{not} claim novelty for individual linear-algebraic primitives: Sherman--Morrison inverse updates and downdates are classical, and covariance-conditioned continual updates have a deep lineage across Orthogonal Gradient Descent (OGD)~\citep{farajtabar2020ogd}, Orthogonal Weight Modification (OWM)~\citep{zeng2019owm}, Gradient Projection Memory (GPM)~\citep{saha2021gpm}, ROME/MEMIT~\citep{meng2022rome,meng2023memit}, AlphaEdit~\citep{fang2025alphaedit}, RLSEdit~\citep{wang2026rlsedit}, and VR-WhitenLoRA~\citep{wang2026vrwhitenlora}. Likewise, sleep-inspired consolidation and unsupervised replay have been studied in both biological-inspired networks~\citep{golden2022sleep} and sparse-expert LLM architectures~\citep{behrouz2026sleep}, while prior analyses have highlighted the limits of canonical recall~\citep{cohen2024ripple}, implementation-sensitive baseline collapse~\citep{gupta2024rebuilding}, and conflicting sequential edits~\citep{hase2024fundamental,zhong2023mquake}. Our contribution is intervention-based evidence on the \emph{interaction} between covariance-conditioned editing and self-supervised recovery inside fixed dense weights: showing that functional recovery does not require retracing the cumulative parameter displacement that caused the damage, that the activation spectrum governs the displacement and retention cost of recovery, and that entry-layer coordination isolates obsolete constraints despite downstream key drift.
 
 \section{Method}
 
 \subsection{Wake: Online \texttt{float64} Sherman--Morrison $P_\beta$-LoRA}
-For target MLP layers $\mathcal{L} = \{6, 7, 8, 9, 10\}$ (\texttt{mlp.down\_proj}, input dimension $d_{\mathrm{in}} = 8{,}192$ in \texttt{Llama-3.2-3B}; $9{,}216$ in \texttt{Gemma-2-2B}), we precompute the empirical uncentered key covariance $C_0^{(\ell)} = \mathbb{E}_{k \sim \text{WT2}}[k k^\top]$ over $10{,}000$ WikiText-2~\citep{merity2017wikitext} training tokens and initialize
+Base model weights are stored and executed in \texttt{bfloat16}. For target MLP layers $\mathcal{L} = \{6, 7, 8, 9, 10\}$ (\texttt{mlp.down\_proj}, input dimension $d_{\mathrm{in}} = 8{,}192$ in \texttt{Llama-3.2-3B}; $9{,}216$ in \texttt{Gemma-2-2B}), we precompute the empirical uncentered key covariance $C_0^{(\ell)} = \mathbb{E}_{k \sim \text{WT2}}[k k^\top]$ over $10{,}000$ WikiText-2~\citep{merity2017wikitext} training tokens and initialize the inverse operator in \texttt{float64} on CPU:
 \begin{equation}
   P_0^{(\ell)} = \bigl(C_0^{(\ell)} + \lambda\,\bar{c}^{(\ell)} I\bigr)^{-\beta}, \qquad \bar{c}^{(\ell)} = \tfrac{1}{d_{\mathrm{in}}}\operatorname{tr}(C_0^{(\ell)}),
 \end{equation}
-in \texttt{float64} with $\lambda = 0.1$ and default $\beta = 1.0$. For each incoming fact $f_t$, we initialize a rank-1 LoRA adapter~\citep{hu2022lora} with $a_t^{(\ell)} \sim \mathcal{N}(0, 0.01^2)$ and $b_t^{(\ell)} = \mathbf{0}$, and run 5 Adam steps ($\text{lr} = 5 \times 10^{-3}$) on the next-token cross-entropy loss of the canonical prompt under the right-preconditioned parameterization
+with $\lambda = 0.1$ and default $\beta = 1.0$. For each incoming fact $f_t$, we initialize a rank-1 LoRA adapter~\citep{hu2022lora} in \texttt{float32} with $a_t^{(\ell)} \sim \mathcal{N}(0, 0.01^2)$ and $b_t^{(\ell)} = \mathbf{0}$, and run 5 Adam steps ($\text{lr} = 5 \times 10^{-3}$) on the next-token cross-entropy loss of the canonical prompt under the right-preconditioned parameterization
 \begin{equation}
   \Delta W_t^{(\ell)} = b_t^{(\ell)}\bigl(a_t^{(\ell)} \tilde{P}_{t-1}^{(\ell)}\bigr), \qquad \tilde{P}_{t-1}^{(\ell)} = P_{t-1}^{(\ell)} / \bar{p}_{t-1}^{(\ell)},
 \end{equation}
-where trace-mean normalization $\bar{p}_{t-1}^{(\ell)} = \frac{1}{d_{\mathrm{in}}}\operatorname{tr}(P_{t-1}^{(\ell)})$ controls the overall scale of the preconditioning operator as sequential constraints accumulate. During the first forward pass (prior to weight merging), we capture the last-subject-token input activation $k_t^{(\ell)}$. After optimization, each layer delta is clipped to $\|\Delta W_t^{(\ell)}\|_F \le 0.03 \|W^{(\ell)}\|_F$ and merged in-place into $W^{(\ell)}$. For $\beta = 1.0$ (\texttt{Online $C^{-1}$}), we then apply an exact \texttt{float64} Sherman--Morrison update ($w = 0.05$):
+where trace-mean normalization $\bar{p}_{t-1}^{(\ell)} = \frac{1}{d_{\mathrm{in}}}\operatorname{tr}(P_{t-1}^{(\ell)})$ controls the overall scale of the preconditioning operator as sequential constraints accumulate. During the first forward pass (prior to weight merging), we capture the last-subject-token input activation $k_t^{(\ell)}$. After optimization, each layer delta is clipped to $\|\Delta W_t^{(\ell)}\|_F \le 0.03 \|W^{(\ell)}\|_F$, cast to \texttt{bfloat16}, and merged in-place into $W^{(\ell)}$. For $\beta = 1.0$ (\texttt{Online $C^{-1}$}), we then apply an exact \texttt{float64} Sherman--Morrison update ($w = 0.05$):
 \begin{equation}
   u_t = P_{t-1}^{(\ell)} k_t^{(\ell)}, \qquad P_t^{(\ell)} = P_{t-1}^{(\ell)} - \frac{w}{1 + w (k_t^{(\ell)})^\top u_t}\, u_t u_t^\top.
 \end{equation}
@@ -89,14 +84,26 @@ Keeping $P_t^{(\ell)}$ in \texttt{float64} on CPU avoids \texttt{float32} cancel
 \subsection{Sleep: Periodic Self-Supervised Language-Model Recovery}
 Every $T_{\mathrm{sleep}} \in \{250, 500\}$ Wake edits, we run a \textbf{Sleep} phase: 50 steps of self-supervised next-token language-model training (AdamW, $\text{lr} = 2 \times 10^{-4}$, sequence length 128, fresh rank-8 LoRA on \texttt{mlp.down\_proj} in $\mathcal{L}$) on unlabeled text chunks (WikiText-2 by default; C4 web text~\citep{raffel2020c4} in our cross-corpus test). The merged delta $\Delta W_{\mathrm{sleep}}^{(\ell)}$ leaves $P_t^{(\ell)}$ unchanged.
 
-\subsection{Spectral Characterization and Functional Perturbation Identity}
-Some spectral separation between Wake and Sleep is mathematically expected from the optimizer pair: Wake right-multiplies by $P \approx (C_0 + \lambda \bar{c} I)^{-1}$ (amplifying low-variance eigenvectors of $C_0$), whereas standard gradient descent during Sleep produces $\nabla_W \mathcal{L} = \delta k^\top$ with expected energy $\mathbb{E}[\|\delta\|_2^2 (k^\top u_i)^2]$ along eigenvector $u_i$ (concentrating in high-variance directions). The central scientific question is therefore not whether separation exists in isolation, but whether its \emph{functional consequences} survive 2,000 sequential edits and repeated recovery cycles.
+\subsection{Spectral Characterization and Displacement Lower Bound}
+Some spectral separation between Wake and Sleep is mathematically expected from the optimizer pair: Wake right-multiplies by $P \approx (C_0 + \lambda \bar{c} I)^{-1}$ (amplifying low-variance eigenvectors of $C_0$), whereas standard gradient descent during Sleep produces $\nabla_W \mathcal{L} = \delta k^\top$ with expected energy $\mathbb{E}[\|\delta\|_2^2 (k^\top u_i)^2]$ along eigenvector $u_i$ (which concentrates in high-variance directions under mild independence assumptions between activations and backpropagated errors). The central scientific question is therefore not whether separation exists in isolation, but how its \emph{functional consequences} govern recovery efficiency and retention across thousands of sequential edits.
 
 Our covariance-weighted spectral ratio obeys an exact functional identity:
 \begin{equation}
   \mathbb{E}_{k \sim \mathcal{D}}\bigl[\|\Delta W k\|_2^2\bigr] = \operatorname{tr}(\Delta W C_0 \Delta W^\top) \implies R_C(\Delta W) \triangleq \frac{\operatorname{tr}(\Delta W C_0 \Delta W^\top)}{\|\Delta W\|_F^2 \cdot \bar{c}}.
 \end{equation}
 Thus $R_C(\Delta W)$ measures normalized expected \emph{squared} local output perturbation on clean-text activations per unit \emph{squared} weight-update norm (perturbation energy, not ordinary magnitude). All reported spectral metrics are computed per layer and averaged uniformly across $\mathcal{L}$.
+
+\begin{proposition}[Spectral Displacement Lower Bound]
+Let $D \in \mathbb{R}^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$ be a weight update whose rows lie entirely within a spectral subspace $S$ of $C_0$ with eigenvalues bounded by $\lambda_{\min, S} \le \lambda_i \le \lambda_{\max, S}$. Then
+\begin{equation}
+  \lambda_{\min, S} \|D\|_F^2 \le \mathbb{E}_{k \sim \mathcal{D}}\bigl[\|D k\|_2^2\bigr] \le \lambda_{\max, S} \|D\|_F^2.
+\end{equation}
+Consequently, achieving any fixed expected squared output perturbation $q = \mathbb{E}_k[\|D k\|_2^2]$ requires a minimum Frobenius displacement of
+\begin{equation}
+  \|D\|_F \ge \sqrt{\frac{q}{\lambda_{\max, S}}}.
+\end{equation}
+\end{proposition}
+Although downstream nonlinearities, output-side curvature, and gradient alignment also affect perplexity, Proposition~1 establishes a principled inverse-square-root relationship between accessible activation variance $\lambda_{\max, S}$ and the minimum parameter displacement required to influence ordinary activations---directly explaining why low-variance recovery requires substantially larger weight displacement at matched perplexity.
 
 \subsection{Belief Revision: Entry-Layer Coordinated Constraint Revision}
 Online Sherman--Morrison maintains the exact inverse-constraint identity
@@ -109,20 +116,19 @@ Because editing layer $\ell$ shifts downstream activations $k^{(\ell+1)}, \dots,
 \begin{equation}
   u = P_{t-1}^{(\ell)} k_i^{(\ell)}, \qquad d = 1 - w_i (k_i^{(\ell)})^\top u.
 \end{equation}
-If $d > \epsilon_{\mathrm{guard}} = 10^{-6}$, we apply $P \leftarrow P + (w_i / d)\,u u^\top$ and deactivate $i$ so multi-hop chains never double-downdate. More generally, damped constraint revision $P'_\alpha = P + \frac{\alpha w_i}{1 - \alpha w_i k_i^\top P k_i} u u^\top$ ($\alpha \in (0, 1]$) leaves residual weight $(1 - \alpha) w_i$ in the active registry.
+If $d > \epsilon_{\mathrm{guard}} = 10^{-6}$, we apply $P \leftarrow P + (w_i / d)\,u u^\top$ and deactivate $i$ so multi-hop chains never double-downdate. More generally, damped constraint revision $P'_\alpha = P + \frac{\alpha w_i}{1 - \alpha w_i k_i^\top P k_i} u u^\top$ ($\alpha \in (0, 1]$) reduces the stored weight to $(1 - \alpha) w_i$; for $\alpha < 1$, the residual constraint remains active in the registry and eligible for subsequent damped downdates.
 
-\subsection{Baselines}
-We compare against: (1) \textbf{Standard LoRA} ($\beta=0$, static, 3\% cap), (2) \textbf{Dense Right-Whitening} ($\beta=0.5$, static, 3\% cap), (3) \textbf{Full Published RLSEdit}~\citep{wang2026rlsedit} ($\sum_i \|W k_i - v_i\|_2^2 + \lambda^2 \bar{c}\|W - W_0\|_F^2 + \mu^2 \|(W - W_0) K_0\|_F^2$, $\lambda=1, \mu=10$, exact \texttt{float64} Woodbury recursion, 5-step $\delta_v$ optimization, 3\% cap), and (4) \textbf{VR-WhitenLoRA}~\citep{wang2026vrwhitenlora} (rank-64 Frequent-Directions sketch $B$, exact diagonal residual variance restoration $d_{\mathrm{res}} = \max(d_{\mathrm{total}} - \operatorname{diag}(B^\top B), 0) + \lambda\bar{c}$, and associative surrogate-isometric right-whitener $W_R = (I + M^\top M)^{-1/2} D_{\mathrm{res}}^{-1/2}$ satisfying $W_R \hat{\Sigma} W_R^\top = I$ in $\mathcal{O}(rkd_{\mathrm{in}})$ FLOPs).
+\subsection{Baselines and Reproduction Disclosure}
+We compare against: (1) \textbf{Standard LoRA} ($\beta=0$, static, 3\% cap), (2) \textbf{Dense Right-Whitening} ($\beta=0.5$, static, 3\% cap), (3) \textbf{RLSEdit}~\citep{wang2026rlsedit} ($\sum_i \|W k_i - v_i\|_2^2 + \lambda^2 \bar{c}\|W - W_0\|_F^2 + \mu^2 \|(W - W_0) K_0\|_F^2$, $\lambda=1, \mu=10$, exact \texttt{float64} Woodbury recursion, 5-step $\delta_v$ optimization, 3\% cap), and (4) \textbf{VR-WhitenLoRA}~\citep{wang2026vrwhitenlora} (rank-64 Frequent-Directions sketch $B$, exact diagonal residual variance restoration $d_{\mathrm{res}} = \max(d_{\mathrm{total}} - \operatorname{diag}(B^\top B), 0) + \lambda\bar{c}$, and associative surrogate-isometric right-whitener $W_R = (I + M^\top M)^{-1/2} D_{\mathrm{res}}^{-1/2}$ satisfying $W_R \hat{\Sigma} W_R^\top = I$ in $\mathcal{O}(rkd_{\mathrm{in}})$ FLOPs). \emph{Disclosure:} We implemented RLSEdit and VR-WhitenLoRA directly from their published equations under our unified 5-step / 3\%-cap protocol rather than running official external repositories or exhaustive per-baseline hyperparameter sweeps; accordingly, extreme degradation such as RLSEdit's $B=2{,}000$ perplexity ($53{,}379$) reflects our tested unified-budget implementation rather than an assertion of general inferiority of the published method~\citep{gupta2024rebuilding}.
 
 \section{Experimental Results}
-Experiments run on \texttt{unsloth/Llama-3.2-3B} (base WT2 PPL $11.27$, C4 PPL $11.14\text{--}13.15$, ARC-Easy~\citep{clark2018arc} $N=200$: $71.0\%$) and \texttt{unsloth/gemma-2-2b} (base WT2 PPL $13.76$, ARC-Easy $81.5\%$) on a local Apple M5 Pro (48\,GB, PyTorch MPS). CounterFact~\citep{meng2022rome} unseen edits and 100 disjoint regression facts are drawn from fixed splits.
+Experiments run on \texttt{unsloth/Llama-3.2-3B} (base WT2 PPL $11.27$, C4 PPL $11.14\text{--}13.15$, ARC-Easy~\citep{clark2018arc} $N=200$: $71.0\%$) and \texttt{unsloth/gemma-2-2b} (base WT2 PPL $13.76$, ARC-Easy $81.5\%$) on a local Apple M5 Pro (48\,GB, PyTorch MPS). All $\pm$ intervals denote sample standard deviations across three independent edit permutations (seeds $42, 123, 777$; per-seed paired results in Appendix Table~\ref{tab:per_seed}).
 
 \subsection{RQ1: Multi-Cycle Recoverability Across Architectures ($B = 2{,}000$)}
-Table~\ref{tab:wake_sleep}, Figure~\ref{fig:wake_sleep} (\texttt{Llama-3.2-3B}), and Figure~\ref{fig:gemma} (\texttt{Gemma-2-2B}) establish repeated language-modeling recovery across 2,000 sequential edits and 8 Sleep cycles:
+Table~\ref{tab:wake_sleep}, Figure~\ref{fig:wake_sleep} (\texttt{Llama-3.2-3B}, seed 42), and Figure~\ref{fig:gemma} (\texttt{Gemma-2-2B}) establish repeated language-modeling recovery across 2,000 sequential edits and 8 Sleep cycles:
 \begin{itemize}
-  \item \textbf{\texttt{Llama-3.2-3B}:} \texttt{wake\_sleep\_250} repeatedly resets WT2 PPL across 8 cycles ($15.65 \to 12.26$ at $B=250$ through $15.25 \to 14.92$ at $B=2{,}000$), achieving \textbf{14.92} PPL ($4.57\times$ below no-sleep's $68.11$, $32\times$ below VR-WhitenLoRA's $481.09$, $3{,}578\times$ below RLSEdit's $53{,}379$), \textbf{80.0\%} Old50 (no observed net early-edit loss vs.\ no-sleep's $80.0\%$; mean immediate post-minus-pre Sleep Old50 change $+0.25$ pp), \textbf{88.0\%} Mid50, \textbf{17/100} regressions ($-32\%$), and \textbf{64.0\%} ARC-Easy ($+13.0$ pts over no-sleep).
-  \item \textbf{3-Seed Replication \& Full-2,000 Evaluation (\texttt{Llama-3.2-3B}, seeds 42, 123, 777):} Across three independent $2{,}000$-edit permutations (bottom block of Table~\ref{tab:wake_sleep}), \texttt{wake\_sleep\_250} consistently achieves $4.22\times$ lower WikiText-2 PPL ($14.76 \pm 0.46$ vs.\ $62.31 \pm 6.46$), $5.33\times$ lower out-of-distribution C4 PPL ($30.00 \pm 1.63$ vs.\ $159.91 \pm 65.53$, cutting cross-seed variance $40\times$), $-20\%$ fewer regressions ($18.7 \pm 2.5$ vs.\ $23.3 \pm 3.1$), and $+6.7$ pts on ARC-Easy ($60.0 \pm 6.1\%$ vs.\ $53.3 \pm 2.6\%$), while slightly \emph{improving} full $2{,}000$-edit canonical recall ($88.8 \pm 1.3\%$ vs.\ $87.9 \pm 1.3\%$) and preserving stratified $200$-fact clean paraphrase recall ($79.5 \pm 2.8\%$ vs.\ $79.3 \pm 2.0\%$).
-  \item \textbf{\texttt{Gemma-2-2B}:} Without Sleep, Gemma's perplexity climbs $10\times$ to $137.63$ and ARC-Easy falls to $59.0\%$. \texttt{wake\_sleep\_250} holds perplexity at \textbf{16.62} (\textbf{8.28$\times$ lower}), preserves \textbf{+9.0 pts} on ARC-Easy ($68.0\%$ vs.\ $59.0\%$), and improves Mid50 ($92.0\%$ vs.\ $90.0\%$). Separating immediate and endpoint comparisons: Gemma's mean immediate post-minus-pre Sleep Old50 change is positive ($+1.0$ pp across 8 cycles), while its final Old50 endpoint relative to the no-Sleep trajectory incurs a modest $4$-point cost ($66.0\%$ vs.\ $70.0\%$) alongside the $8.28\times$ perplexity reduction.
+  \item \textbf{3-Seed Replication \& Full-2,000 Evaluation (\texttt{Llama-3.2-3B}, seeds 42, 123, 777):} Across three independent $2{,}000$-edit permutations (top block of Table~\ref{tab:wake_sleep}; per-seed paired trajectories in Appendix Table~\ref{tab:per_seed}), \texttt{wake\_sleep\_250} consistently achieves $4.22\times$ lower WikiText-2 PPL ($14.76 \pm 0.46$ vs.\ $62.31 \pm 6.46$), $5.33\times$ lower out-of-distribution C4 PPL ($30.00 \pm 1.63$ vs.\ $159.91 \pm 65.53$, a $40\times$ reduction in cross-seed standard deviation), $-20\%$ fewer regressions ($18.7 \pm 2.5$ vs.\ $23.3 \pm 3.1$), and $+6.7$ pts on ARC-Easy ($60.0 \pm 6.1\%$ vs.\ $53.3 \pm 2.6\%$). Both trajectories achieve comparable full $2{,}000$-edit canonical recall ($88.8 \pm 1.3\%$ vs.\ $87.9 \pm 1.3\%$) and stratified $200$-fact clean paraphrase recall ($79.5 \pm 2.8\%$ vs.\ $79.3 \pm 2.0\%$).
+  \item \textbf{\texttt{Gemma-2-2B} (seed 42):} Without Sleep, Gemma's perplexity climbs $10\times$ to $137.63$ and ARC-Easy falls to $59.0\%$. \texttt{wake\_sleep\_250} holds perplexity at \textbf{16.62} (\textbf{8.28$\times$ lower}), preserves \textbf{+9.0 pts} on ARC-Easy ($68.0\%$ vs.\ $59.0\%$), and improves Mid50 ($92.0\%$ vs.\ $90.0\%$). Gemma's mean immediate post-minus-pre Sleep Old50 change is positive ($+1.0$ pp across 8 cycles), while its final Old50 endpoint relative to the no-Sleep trajectory incurs a modest $4$-point cost ($66.0\%$ vs.\ $70.0\%$).
 \end{itemize}
 
 \begin{table}[t]
@@ -145,48 +151,48 @@ Table~\ref{tab:wake_sleep}, Figure~\ref{fig:wake_sleep} (\texttt{Llama-3.2-3B}),
 \texttt{Gemma-2-2B} (seed 42) & Online $C^{-1}$ (no Sleep) & --- & \textbf{70.0\%} & 90.0\% & \textbf{10} & 137.63 & --- & 59.0\% \\
 \bottomrule
 \end{tabular}}
-\caption{Lifelong editing at $B = 2{,}000$ across \texttt{Llama-3.2-3B} (3 independent seeds with full $2{,}000$-edit canonical recall, stratified $200$-fact clean paraphrase recall, and OOD C4 PPL) and \texttt{Gemma-2-2B}.}
+\caption{Lifelong editing at $B = 2{,}000$ across \texttt{Llama-3.2-3B} (mean $\pm$ sample SD across 3 seeds with full $2{,}000$-edit canonical recall, stratified $200$-fact clean paraphrase recall, and OOD C4 PPL) and \texttt{Gemma-2-2B}.}
 \label{tab:wake_sleep}
 \end{table}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig1_wake_sleep_scaling.png}
-  \caption{Multi-cycle Geometric Wake--Sleep scaling to $B = 2{,}000$ on \texttt{Llama-3.2-3B}. Sawtooth perplexity recovery across 4 and 8 cycles vs.\ monotonic drift in no-sleep, VR-WhitenLoRA, and RLSEdit.}
+  \caption{Multi-cycle Geometric Wake--Sleep scaling to $B = 2{,}000$ on \texttt{Llama-3.2-3B} (seed 42 trajectories). Sawtooth perplexity recovery across 4 and 8 cycles vs.\ monotonic drift in no-sleep, VR-WhitenLoRA, and RLSEdit.}
   \label{fig:wake_sleep}
 \end{figure}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig4_gemma_replication.png}
-  \caption{Cross-architecture replication on \texttt{Gemma-2-2B} ($B = 2{,}000$): $8.28\times$ lower perplexity, $+9.0$ pts ARC-Easy, and $2{,}383\times$ $C$-weighted perturbation-energy separation ($|\cos| = 0.0021$).}
+  \caption{Cross-architecture replication on \texttt{Gemma-2-2B} ($B = 2{,}000$, seed 42): $8.28\times$ lower perplexity, $+9.0$ pts ARC-Easy, and $2{,}383\times$ $C$-weighted perturbation-energy separation ($|\cos| = 0.0021$).}
   \label{fig:gemma}
 \end{figure}
 
-\subsection{RQ2: Spectral Separation, Causal Ablation, and Baseline Factorial}
+\subsection{RQ2: Spectral Separation, Matched-Recovery Frontier, and Perpendicular Compensation}
 \paragraph{Spectral characterization ($B = 2{,}000$).}
 Across 2,000 Wake edits and 8 Sleep cycles (Figure~\ref{fig:subspace}), Wake updates place $96.2\%$ (Llama) / $94.1\%$ (Gemma) of Frobenius energy in the bottom-50\% eigenspace of $C_0$, while Sleep concentrates $31.3\%$ / $28.7\%$ in the top-10\% ($1{,}116\times$ / $737\times$ ratio). By Equation~(4), Sleep updates induce \textbf{1,205$\times$} (Llama: $57.67$ vs.\ $0.048$) and \textbf{2,383$\times$} (Gemma: $81.00$ vs.\ $0.034$) more expected squared clean-text activation perturbation per unit squared weight displacement than Wake.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig2_subspace_separation.png}
-  \caption{Spectral characterization on \texttt{Llama-3.2-3B} ($B = 2{,}000$, 8 Sleep cycles): $1{,}205\times$ $C$-weighted perturbation-energy ratio, $|\cos(\Delta W_{\mathrm{wake}}, \Delta W_{\mathrm{sleep}})| < 0.003$, and post-Sleep probe key cosine $> 0.996$.}
+  \caption{Spectral characterization on \texttt{Llama-3.2-3B} ($B = 2{,}000$, seed 42, 8 Sleep cycles): $1{,}205\times$ $C$-weighted perturbation-energy ratio, $|\cos(\Delta W_{\mathrm{wake}}, \Delta W_{\mathrm{sleep}})| < 0.003$, and post-Sleep probe key cosine $> 0.996$.}
   \label{fig:subspace}
 \end{figure}
 
-\paragraph{Causal spectral ablation and cross-corpus functional recovery ($B = 1{,}000$).}
-To test \emph{causation} rather than correlation, we fork a single damaged $B = 1{,}000$ \texttt{Llama-3.2-3B} checkpoint (full retention across all 1,000 edits $= 90.0\%$, age quintiles $q_1\text{--}q_5 = [85.0, 84.0, 87.5, 96.0, 97.5]\%$) into five recovery forks using equal-dimension ($25\%$ of $d_{\mathrm{in}}$, $k = 2{,}048$) orthonormal projectors matched in per-layer Frobenius norm ($\|\Delta W\|_F = 0.471$) plus an out-of-distribution C4 Sleep fork (Table~\ref{tab:causal}, Figure~\ref{fig:causal_fact}a):
+\paragraph{Causal spectral ablation, matched-recovery sweeps, and perpendicular compensation ($B = 1{,}000$).}
+To test causation, we fork a single damaged $B = 1{,}000$ \texttt{Llama-3.2-3B} checkpoint (seed 42; full retention across all 1,000 edits $= 90.0\%$, age quintiles $q_1\text{--}q_5 = [85.0, 84.0, 87.5, 96.0, 97.5]\%$) into five recovery forks using equal-dimension ($25\%$ of $d_{\mathrm{in}}$, $k = 2{,}048$) orthonormal projectors enforced throughout optimization ($A_{\mathrm{eff}} = (A U) U^\top$) plus an out-of-distribution C4 Sleep fork (Table~\ref{tab:causal}, Figure~\ref{fig:pareto}, Figure~\ref{fig:causal_fact}a):
 \begin{enumerate}
-  \item \textbf{Causal role in recovery at comparable net retention:} High-variance constrained Sleep ($\Delta W U_h U_h^\top$, realized $R_C = 89.94$) beats unconstrained Sleep ($13.88$ vs.\ $15.36$ WT2 PPL; $21.03$ vs.\ $23.57$ C4 PPL; $68.0\%$ vs.\ $66.0\%$ ARC-Easy; KL $0.329$ vs.\ $0.419$) with $|\cos| = 0.00004$ ($3.8\times$ below the empirical random rank-8 null of $0.000154$). In contrast, low-variance constrained Sleep ($\Delta W U_l U_l^\top$, $R_C = 0.021$) fails to recover ARC-Easy ($62.5\%$ vs.\ $63.0\%$ pre-Sleep), recovers less than half the perplexity and KL ($19.11$ WT2 / KL $0.578$), and exhibits $250\times$ higher Wake overlap ($0.00997$, $65\times$ above random null). Notably, low-variance Sleep produces the fewest individual forgotten facts ($2$ vs.\ $12$ for norm-matched high-variance Sleep), and random 25\% projection achieves strong recovery ($14.72$ WT2, $68.0\%$ ARC) because its realized alignment with $C_0$ remains high ($R_C = 49.89$). Thus, Table~\ref{tab:causal} establishes a \emph{favorable recovery--retention trade-off} driven by high-variance alignment $R_C$, rather than strict functional independence from orthogonality alone.
-  \item \textbf{Cross-corpus functional recovery:} Training Sleep on **C4 web text** (while $C_0$ was estimated on WikiText-2) achieves the strongest recovery on every general metric ($13.44$ WT2, $16.71$ C4, $70.0\%$ ARC-Easy, KL $0.822 \to 0.165$, $-79.9\%$) while retaining $89.1\%$ of all 1,000 edits ($82.0\%$ Old50) and $444\times$ $C$-weighted separation ($R_C = 19.03$ vs.\ $0.043$). Under unconstrained WikiText-2 Sleep, only $6$ of $900$ recalled facts flip $1 \to 0$ ($0.67\%$), offset by $7$ rescued $0 \to 1$ ($+1$ net), with mean first-order interference $\langle \nabla_W \mathcal{L}_i, \Delta W_{\mathrm{sleep}} \rangle_F = -0.0141$.
-  \item \textbf{Covariance drift ($C_0$ vs.\ $C_t$ vs.\ $P_t^{-1}$):} We distinguish the fixed spectral reference $C_0$, the evolving activation covariance $C_t$, and the accumulated constraint geometry $P_t^{-1}$. After $B = 1{,}000$ edits, relative drift is modest ($D_t = \|C_t - C_0\|_F / \|C_0\|_F = 0.121$) with mean top-64 principal-angle cosine $0.678$ ($0.677$ post-Sleep, $D_t = 0.167$), showing that $C_0$ remains an effective reference frame even as leading eigenspaces partially rotate.
-  \item \textbf{Matched-recovery Pareto frontier and perpendicular compensation:} Equal weight norm does not imply equal functional displacement. Sweeping Sleep optimization budgets ($10\text{--}200$ steps; $\text{lr} \in \{2, 6\}\times 10^{-4}$, Figure~\ref{fig:pareto}a) to compare subspaces at \emph{equivalent achieved perplexity} ($\text{WT2} \approx 11.1$) reveals a stark separation: high-variance Sleep achieves $\text{WT2} = 11.13$ with $87.7\%$ retention ($40$ forgotten, $\|\Delta W\|_F = 1.135$) and random-25\% Sleep achieves $11.20$ with $89.1\%$ ($29$ forgotten, $\|\Delta W\|_F = 1.514$), whereas forcing low-variance Sleep to $\text{WT2} = 11.07$ requires \textbf{7.6$\times$ larger parameter displacement} ($\|\Delta W\|_F = 8.649$) and destroys \textbf{2.6$\times$--3.7$\times$ more edited facts} ($106$ forgotten, dropping retention to $81.6\%$). Decomposing $\Delta W_s = \Delta W_s^\parallel + \Delta W_s^\perp$ into components parallel ($\Delta W_s^\parallel = \frac{\langle \Delta W_s, \Delta W_w \rangle_F}{\|\Delta W_w\|_F^2}\Delta W_w$) and perpendicular ($\Delta W_s^\perp = \Delta W_s - \Delta W_s^\parallel$) to cumulative Wake (Figure~\ref{fig:pareto}b) confirms that $\Delta W_s^\parallel$ produces \textbf{0\% recovery} (WT2 $24.90 \to 24.90$ WT2 Sleep; $24.90 \to 24.92$ C4 Sleep; KL $0.822 \to 0.822$), while $\Delta W_s^\perp$ reproduces \textbf{$\sim$100\% of full recovery} ($15.37$ WT2 / KL $0.419$ for WT2 Sleep; $13.44$ WT2 / $16.50$ C4 / KL $0.165$ for C4 Sleep).
+  \item \textbf{Norm-matched spectral intervention:} At matched per-layer Frobenius norm ($\|\Delta W\|_F = 0.471$), high-variance constrained Sleep ($R_C = 89.94$) outperforms unconstrained Sleep ($13.88$ vs.\ $15.36$ WT2; $21.03$ vs.\ $23.57$ C4; $68.0\%$ vs.\ $66.0\%$ ARC; KL $0.329$ vs.\ $0.419$) with $|\cos| = 0.00004$ ($3.8\times$ below the random rank-8 null of $0.000154$). Low-variance Sleep ($R_C = 0.021$) fails to recover ARC-Easy ($62.5\%$ vs.\ $63.0\%$ pre-Sleep), recovers less than half the perplexity and KL ($19.11$ WT2 / KL $0.578$), and overlaps Wake $250\times$ more strongly ($0.00997$).
+  \item \textbf{Matched-recovery sweeps (asymmetric functional geometry):} Sweeping optimization budgets ($10\text{--}200$ steps; $\text{lr} \in \{2, 6\}\times 10^{-4}$, Figure~\ref{fig:pareto}a) to compare subspaces at approximately matched perplexity ($\text{WT2} \approx 11.1$) reveals an asymmetric recovery--retention trade-off consistent with Proposition~1: random-25\% Sleep achieves the highest retention ($89.1\%$, $29$ forgotten, $\|\Delta W\|_F = 1.514$), high-variance Sleep achieves the smallest parameter displacement ($87.7\%$, $40$ forgotten, $\|\Delta W\|_F = 1.135$), whereas forcing low-variance Sleep to $\text{WT2} = 11.07$ requires \textbf{7.6$\times$ greater displacement than high-variance} (\textbf{5.7$\times$ greater than random}, $\|\Delta W\|_F = 8.649$) and destroys \textbf{3.66$\times$ more facts than random} ($106$ forgotten, dropping retention to $81.6\%$). Thus maximal high-variance alignment minimizes displacement, while random-subspace projection preserves slightly more facts---supporting an \emph{asymmetric functional geometry} rather than a simplistic two-region partition.
+  \item \textbf{Perpendicular functional compensation:} Decomposing $\Delta W_s = \Delta W_s^\parallel + \Delta W_s^\perp$ relative to cumulative Wake displacement $\Delta W_w$ ($\Delta W_s^\parallel = \frac{\langle \Delta W_s, \Delta W_w \rangle_F}{\|\Delta W_w\|_F^2}\Delta W_w$, Figure~\ref{fig:pareto}b) demonstrates in the tested checkpoint that $\Delta W_s^\parallel$ yields \textbf{0\% recovery} (WT2 $24.90 \to 24.90$ WT2 Sleep; $24.90 \to 24.92$ C4 Sleep; KL $0.822 \to 0.822$), while $\Delta W_s^\perp$ reproduces \textbf{$\sim$100\% of measured recovery} ($15.37$ WT2 / KL $0.419$ for WT2 Sleep; $13.44$ WT2 / $16.50$ C4 / KL $0.165$ for C4 Sleep). We note two precise qualifications: (i) orthogonality to cumulative $\Delta W_w = \sum_i \Delta W_i$ does not imply orthogonality to every individual edit $\Delta W_i$, so this establishes recovery via the component perpendicular to cumulative displacement rather than proving zero reversal of any individual edit; and (ii) before \texttt{bfloat16} merging, $\|\Delta W_s^\parallel\|_F$ is already $< 0.06\%\text{--}0.47\%$ of $\|\Delta W_s\|_F$ (Appendix~\ref{app:repro}), ruling out precision rounding as the cause of the $99.9\%$ perpendicular share.
+  \item \textbf{Cross-corpus functional recovery and covariance drift:} Training Sleep on C4 web text (with $C_0$ estimated on WikiText-2) achieves the strongest recovery on every general metric ($13.44$ WT2, $16.71$ C4, $70.0\%$ ARC-Easy, KL $0.822 \to 0.165$, $-79.9\%$) despite lower $R_C$ ($19.03$ vs.\ $38.67$), reflecting both its larger learned update norm ($\|\Delta W\|_F = 0.767$ vs.\ $0.471$) and broader web-text lexical diversity. After $B = 1{,}000$ edits, relative covariance drift is modest ($D_t = \|C_t - C_0\|_F / \|C_0\|_F = 0.121$) with mean top-64 principal-angle cosine $0.678$ ($0.677$ post-Sleep, $D_t = 0.167$), showing that the fixed reference $C_0$ remains effective even as $C_t$ partially rotates.
 \end{enumerate}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig6_pareto_and_decomp.png}
-  \caption{(a) Matched-recovery Pareto frontier at $B = 1{,}000$: pushing low-variance Sleep to $\text{WT2} \approx 11.1$ requires $7.6\times$ larger weight displacement and causes $2.6\times\text{--}3.7\times$ more forgetting than high-variance/random subspaces. (b) Parallel vs.\ perpendicular decomposition proving $\sim 100\%$ of recovery comes from perpendicular functional compensation $\Delta W_s^\perp$.}
+  \caption{(a) Measured recovery--retention sweeps from an identical $B = 1{,}000$ checkpoint (seed 42): at $\text{WT2} \approx 11.1$, low-variance Sleep requires $7.6\times$ larger displacement than high-variance ($5.7\times$ vs.\ random) and causes $3.66\times$ more forgetting than random. (b) Parallel vs.\ perpendicular decomposition demonstrating in the tested checkpoint that recovery is attributable to $\Delta W_s^\perp$.}
   \label{fig:pareto}
 \end{figure}
 
@@ -195,7 +201,7 @@ To test \emph{causation} rather than correlation, we fork a single damaged $B = 
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrrrrrrr}
 \toprule
-\textbf{Fork from $B=1{,}000$ (\texttt{Llama-3.2-3B})} & \textbf{All 1k} & \textbf{Flips ($1{\to}0$/$0{\to}1$)} & \textbf{WT2} & \textbf{C4} & \textbf{KL} & \textbf{ARC} & \textbf{Sleep $R_C$} & \textbf{$|\cos|$} \\
+\textbf{Fork from $B=1{,}000$ (\texttt{Llama-3.2-3B}, seed 42)} & \textbf{All 1k} & \textbf{Flips ($1{\to}0$/$0{\to}1$)} & \textbf{WT2} & \textbf{C4} & \textbf{KL} & \textbf{ARC} & \textbf{Sleep $R_C$} & \textbf{$|\cos|$} \\
 \midrule
 Pre-Sleep ($B=1{,}000$, $D_t=0.121$) & 90.0\% & --- & 24.90 & 35.41 & 0.822 & 63.0\% & --- & --- \\
 Unconstrained Sleep (WT2, $\|\Delta W\|=0.471$) & 90.1\% & 6 / 7 ($+1$) & 15.36 & 23.57 & 0.419 & 66.0\% & 38.67 & 0.00062 \\
@@ -205,12 +211,12 @@ Low-Var Sleep (Bot-25\%, norm-eq) & 90.0\% & 2 / 2 ($0$) & 19.11 & 27.07 & 0.578
 \textbf{Cross-Corpus Sleep (C4 train, $C_0$ WT2)} & 89.1\% & 23 / 14 ($-9$) & \textbf{13.44} & \textbf{16.71} & \textbf{0.165} & \textbf{70.0\%} & 19.03 & 0.00469 \\
 \bottomrule
 \end{tabular}}
-\caption{Causal spectral ablation and cross-corpus recovery from an identical $B = 1{,}000$ checkpoint (empirical random rank-8 null $|\cos| = 0.000154$). Realized alignment $R_C$ tracks recovery effectiveness across high-variance ($89.94$), random ($49.89$), unconstrained ($38.67$), and low-variance ($0.021$) projections.}
+\caption{Norm-matched spectral ablation and cross-corpus recovery from an identical $B = 1{,}000$ checkpoint (empirical random rank-8 null $|\cos| = 0.000154$; first-order Old50 interference $\langle \nabla_W \mathcal{L}_i, \Delta W_{\mathrm{sleep}} \rangle_F = -0.0141$ unconstrained).}
 \label{tab:causal}
 \end{table}
 
 \paragraph{Baseline $\times$ Sleep factorial ($B = 500$).}
-Applying identical 2-cycle Sleep ($10\text{--}11\,\text{s}$ total wall-clock vs.\ $175\text{--}390\,\text{s}$ Wake, $2.6\text{--}5.7\%$ overhead) to all five editors (Table~\ref{tab:factorial}, Figure~\ref{fig:causal_fact}b) separates the \emph{trajectory effect} (final retention difference between independent Wake-only and 2-cycle Wake--Sleep trajectories) from the \emph{immediate final-Sleep effect} (transitions $N_{1\to 0} / N_{0\to 1}$ immediately before and after the $B=500$ Sleep pass). Because Sleep both disrupts some edited mappings and rescues previously inaccessible mappings via general recovery ($\Delta A = A_{\mathrm{rescued}} - A_{\mathrm{forgotten}}$), heavily damaged baselines such as Standard LoRA ($126.45 \to 13.35$ PPL) can gain net accuracy after Sleep despite high clean-text alignment ($R_C = 2.193$). Online $C^{-1}$-LoRA achieves the strongest combined outcome among all tested editors: highest initial retention ($87.4\%$), zero trajectory degradation ($87.4\% \to 87.4\%$), minimal immediate factual turnover ($2$ forgotten, $3$ rescued at $B=500$ vs.\ $27$ forgotten on VR-WhitenLoRA), and near-base perplexity ($11.91$).
+Applying identical 2-cycle Sleep ($10\text{--}11\,\text{s}$ total wall-clock vs.\ $175\text{--}390\,\text{s}$ Wake, $2.6\text{--}5.7\%$ overhead) to all five editors (Table~\ref{tab:factorial}, Figure~\ref{fig:causal_fact}b) separates the \emph{trajectory effect} (independent Wake-only vs.\ 2-cycle Wake--Sleep endpoints) from the \emph{immediate final-Sleep effect} ($N_{1\to 0} / N_{0\to 1}$ across the $B=500$ Sleep pass alone). Online $C^{-1}$-LoRA achieves the strongest combined retention ($87.4\% \to 87.4\%$) and recovery ($11.91$ WT2) with minimal immediate factual turnover ($2$ forgotten, $3$ rescued vs.\ $27$ forgotten on VR-WhitenLoRA).
 
 \begin{table}[t]
 \centering
@@ -226,14 +232,14 @@ Standard LoRA ($\beta=0$, static) & 73.2\% $\to$ 77.4\% & 7 / 13 & 126.45 $\to$ 
 RLSEdit & 70.8\% $\to$ 72.6\% & 26 / 37 & 49.50 $\to$ 22.45 & 46.67 $\to$ 25.97 & 61.5\% & 0.018 & 10 / 200 \\
 \bottomrule
 \end{tabular}}
-\caption{$5 \times 2$ Baseline $\times$ Sleep factorial at $B = 500$ (2 Sleep cycles at $B=250, 500$). \emph{Traj.\ All} compares independent Wake-only vs.\ Wake--Sleep endpoints; \emph{Final Sleep Flips} ($1{\to}0$ / $0{\to}1$) reports immediate transitions across the $B=500$ Sleep pass alone. Online $C^{-1}$-LoRA achieves the strongest combined retention and recovery with minimal factual turnover ($2/3$) at $2.6\%$ wall-clock overhead.}
+\caption{$5 \times 2$ Baseline $\times$ Sleep factorial at $B = 500$ (2 Sleep cycles at $B=250, 500$, seed 42). \emph{Traj.\ All} compares independent Wake-only vs.\ Wake--Sleep trajectories; \emph{Final Sleep Flips} ($1{\to}0$ / $0{\to}1$) reports immediate transitions across the $B=500$ Sleep pass alone.}
 \label{tab:factorial}
 \end{table}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig5_causal_and_factorial.png}
-  \caption{(a) Causal spectral ablation from a shared $B=1{,}000$ checkpoint (matched 25\% dim \& norm + C4 cross-corpus Sleep). (b) $5 \times 2$ Baseline $\times$ Sleep factorial ($B=500$) showing trajectory retention deltas.}
+  \caption{(a) Norm-matched spectral ablation from a shared $B=1{,}000$ checkpoint (seed 42). (b) $5 \times 2$ Baseline $\times$ Sleep factorial ($B=500$) showing trajectory retention deltas.}
   \label{fig:causal_fact}
 \end{figure}
 
@@ -241,10 +247,10 @@ RLSEdit & 70.8\% $\to$ 72.6\% & 26 / 37 & 49.50 $\to$ 22.45 & 46.67 $\to$ 25.97 
 We evaluate 50 3-hop conflicting chains ($A \to B \to C$) interleaved in 500 disjoint background edits (650 edits total; Table~\ref{tab:belief_rev}, Figure~\ref{fig:belief_rev}). On \texttt{Llama-3.2-3B}, coordinating collision detection from the invariant entry layer ($\ell_0 = 6$, $\tau = 0.90$) triggers $505$ layer-level downdates ($500$ true chain-layer revisions + $5$ false positives from 1 background entity: $99.01\%$ precision at both entity and layer levels, $100\%$ recall, $0$ guard skips) and achieves the strongest latest-target recall (\textbf{78.0\%}, $+10$ pts over no-downdate, $+20$ pts over RLSEdit) while eliminating stale $A/B$ reversion ($10.0\% \to 0.0\%$), reaching $96.0\%$ $C > \max(A,B)$ logit preference, and cutting collateral perplexity from $31.22 \to 19.27$. We explicitly note that our pre-registered $90\%$ latest-target gate was not reached: the remaining $11$ errors are unrelated competing tokens rather than stale $A/B$ reversions.
 
 \paragraph{Unified Wake--Sleep + Belief Revision.}
-Interleaving 3 periodic Sleep cycles (edits 250, 500, 650) directly inside the 650-edit \texttt{coord\_dd\_090} stream (\texttt{Unified} in Table~\ref{tab:belief_rev}) restores WT2 perplexity to \textbf{11.36} (within $0.09$ of base $11.27$; C4 PPL $16.68$), retains \textbf{90.2\%} of background edits, and maintains $94.0\%$ $C > \max(A,B)$ and $2.0\%$ stale reversion ($74.0\%$ Latest $C$, $0$ guard skips), confirming successful interoperability with a modest $4$-point latest-target trade-off.
+Interleaving 3 periodic Sleep cycles (edits 250, 500, 650) inside the 650-edit \texttt{coord\_dd\_090} stream (\texttt{Unified} in Table~\ref{tab:belief_rev}) restores WT2 perplexity to \textbf{11.36} (within $0.09$ of base $11.27$; C4 PPL $16.68$), retains \textbf{90.2\%} of background edits, and maintains $94.0\%$ $C > \max(A,B)$ and $2.0\%$ stale reversion ($74.0\%$ Latest $C$, $0$ guard skips), confirming interoperability with a modest $4$-point latest-target trade-off.
 
-\paragraph{Architecture-dependent revision effectiveness and falsification of damping on \texttt{Gemma-2-2B}.}
-On \texttt{Gemma-2-2B}, the entry-layer collision detector succeeds identically ($505$ downdates, $100\%$ collision recall, $0$ guard skips) and reduces stale reversion ($6.0\% \to 4.0\%$) and regressions ($14 \to 13$), but degrades Latest $C$ ($58.0\%$ vs.\ $64.0\%$), background retention ($83.8\%$ vs.\ $87.6\%$), and perplexity ($28.59$ vs.\ $24.54$). Testing our damping hypothesis across $\alpha \in \{0.25, 0.50, 0.75\}$ with exact residual weight $(1 - \alpha)w$ tracking in the active-key registry (Table~\ref{tab:belief_rev}) \emph{falsifies} the hypothesis that partial damping recovers Latest $C$ on Gemma: while $\alpha = 0.50$ lowers stale reversion to $2.0\%$ and regressions to $11/100$, Latest $C$ stays at $54\text{--}60\%$ and PPL rises to $27.02\text{--}34.20$. This cleanly separates \emph{identifying which constraint to remove} (which transfers across architectures for identical prompts) from \emph{whether rank-1 constraint removal benefits a given MLP geometry}.
+\paragraph{Architecture-dependent revision effectiveness on \texttt{Gemma-2-2B}.}
+On \texttt{Gemma-2-2B}, entry-layer collision detection transfers identically ($505$ downdates, $100\%$ collision recall, $0$ guard skips) and lowers stale reversion ($6.0\% \to 4.0\%$) and regressions ($14 \to 13$), but degrades Latest $C$ ($58.0\%$ vs.\ $64.0\%$), background retention ($83.8\%$ vs.\ $87.6\%$), and perplexity ($28.59$ vs.\ $24.54$). Sweeping damped downdating across $\alpha \in \{0.25, 0.50, 0.75\}$ with residual weight $(1 - \alpha)w$ tracking (Table~\ref{tab:belief_rev}) rejects the effectiveness of the tested damping settings on Gemma: while $\alpha = 0.50$ lowers stale reversion to $2.0\%$ and regressions to $11/100$, Latest $C$ remains $54\text{--}60\%$ and PPL rises to $27.02\text{--}34.20$. Thus, \emph{identifying which constraint to remove} transfers across both models for identical prompts, whereas \emph{whether rank-1 constraint removal improves latest-target recall} is architecture-dependent.
 
 \begin{table}[t]
 \centering
@@ -269,59 +275,82 @@ Gemma & Coord.\ DD ($\alpha{=}0.75$) & 60.0\% & 6.0\% & --- & 85.6\% & 22 & 34.2
 Gemma & Coord.\ DD ($\alpha{=}1.00$) & 58.0\% & 4.0\% & 78.0\% & 83.8\% & 13 & 28.59 & 505 (0) \\
 \bottomrule
 \end{tabular}}
-\caption{Belief revision ($A \to B \to C$) and unified system evaluation. On Llama, entry-layer coordinated downdating achieves the strongest latest-target recall while maintaining competitive locality, background retention, and language-modeling performance; adding periodic Sleep (\texttt{Unified}) restores WT2 PPL to $11.36$ (vs.\ $11.27$ base).}
+\caption{Belief revision ($A \to B \to C$) and unified system evaluation (seed 42). On Llama, entry-layer coordinated downdating achieves the strongest latest-target recall while maintaining competitive locality, background retention, and language-modeling performance; adding periodic Sleep (\texttt{Unified}) restores WT2 PPL to $11.36$. On Gemma, tested damping values $\alpha \in \{0.25, 0.50, 0.75, 1.00\}$ do not restore Latest $C$ above no-downdate.}
 \label{tab:belief_rev}
 \end{table}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig3_belief_revision.png}
-  \caption{Belief revision ablation on \texttt{Llama-3.2-3B} ($50$ $A \to B \to C$ chains + $500$ background edits).}
+  \caption{Belief revision ablation on \texttt{Llama-3.2-3B} ($50$ $A \to B \to C$ chains + $500$ background edits, seed 42; full unified and Gemma damping results in Table~\ref{tab:belief_rev}).}
   \label{fig:belief_rev}
 \end{figure}
 
 \section{Limitations and Future Work}
 \begin{enumerate}
-  \item \textbf{Entity vs.\ fact identity and paraphrase robustness in belief revision:} Entry-layer matching identifies repeated entities under identical prompts; distinguishing same-entity/different-relation facts (e.g., residence vs.\ employer), handling paraphrases/aliases, transactional cross-layer guards, and understanding why Gemma's GeGLU geometry resists rank-1 constraint removal remain open problems.
-  \item \textbf{Editing-time memory scaling:} Storing dense \texttt{float64} $P_t^{(\ell)}$ scales as $\mathcal{O}(L d_{\mathrm{in}}^2)$ ($2.5\text{--}3.2\,\text{GiB}$ at 2B--3B scale; $\sim 30\,\text{GiB}$ at 70B scale). Hybrid low-rank/block-diagonal \texttt{float64} factorizations and packaging \texttt{CovLoRALinear} are left to follow-up work.
-  \item \textbf{Additional multi-seed and full-target evaluations:} While we replicated \texttt{Llama-3.2-3B} ($B=2{,}000$) across 3 independent seeds with full $2{,}000$-edit canonical and $200$-fact paraphrase recall, multi-seed replication on Gemma and multi-token exact-match / generative fluency evaluations remain valuable extensions.
+  \item \textbf{Single-checkpoint ablations, optimization path length, and single-seed Gemma:} While Llama $B = 2{,}000$ is replicated across 3 seeds, the matched-recovery sweeps, perpendicular decomposition, and Gemma runs use a single seed (42). Furthermore, varying step counts and learning rates in the matched-recovery sweeps changes both net displacement ($\|\sum_t \Delta W_t\|_F$) and cumulative optimization path length ($\sum_t \|\Delta W_t\|_F$); isolating path length from endpoint displacement remains open.
+  \item \textbf{Entity vs.\ fact identity, paraphrases, and baseline reproduction:} Entry-layer matching identifies repeated entities under identical prompts; distinguishing same-entity/different-relation facts, handling paraphrases/aliases, transactional cross-layer guards, and independent hyperparameter tuning of published baselines (RLSEdit, VR-WhitenLoRA) remain important next steps.
+  \item \textbf{Editing-time memory scaling and generative evaluation:} Storing dense \texttt{float64} $P_t^{(\ell)}$ scales as $\mathcal{O}(L d_{\mathrm{in}}^2)$ ($2.5\text{--}3.2\,\text{GiB}$ at 2B--3B scale; $\sim 30\,\text{GiB}$ at 70B scale). Hybrid low-rank/block-diagonal \texttt{float64} factorizations and multi-token generative ripple-effect evaluations~\citep{cohen2024ripple} are left to follow-up work.
 \end{enumerate}
 
-\begin{thebibliography}{33}
-\bibitem[Anthes et~al.(2025)]{anthes2025keepmoving}
-D.~Anthes, S.~Thorat, P.~K\"onig, and T.~C.~Kietzmann.
-\newblock Keep moving: Identifying task-relevant subspaces to maximise plasticity for newly learned tasks.
-\newblock In \emph{CoLLAs (PMLR)}, volume~274, 2025.
+\appendix
+\section{Reproducibility Details and Per-Seed Results}\label{app:repro}
 
+\begin{table}[h]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrr}
+\toprule
+\textbf{Seed} & \textbf{Method ($B=2{,}000$, \texttt{Llama-3.2-3B})} & \textbf{All 2k} & \textbf{Para (200)} & \textbf{Old50} & \textbf{Mid50} & \textbf{Reg} & \textbf{WT2 PPL} & \textbf{C4 PPL} & \textbf{ARC-Easy} \\
+\midrule
+42 & Online $C^{-1}$ (no Sleep) & 86.6\% & 80.5\% & 74.0\% & 76.0\% & 26 & 62.85 & 217.22 & 50.5\% \\
+42 & \textbf{Wake--Sleep (250, 8 cyc.)} & \textbf{88.7\%} & \textbf{82.0\%} & 72.0\% & \textbf{88.0\%} & \textbf{16} & \textbf{14.73} & \textbf{31.85} & \textbf{61.0\%} \\
+\midrule
+123 & Online $C^{-1}$ (no Sleep) & \textbf{89.0\%} & \textbf{80.5\%} & \textbf{84.0\%} & \textbf{92.0\%} & 20 & 68.47 & 174.05 & 54.0\% \\
+123 & \textbf{Wake--Sleep (250, 8 cyc.)} & 87.5\% & 80.0\% & 76.0\% & 90.0\% & \textbf{19} & \textbf{14.31} & \textbf{28.79} & \textbf{65.5\%} \\
+\midrule
+777 & Online $C^{-1}$ (no Sleep) & 88.0\% & \textbf{77.0\%} & 74.0\% & \textbf{82.0\%} & 24 & 55.59 & 88.46 & \textbf{55.5\%} \\
+777 & \textbf{Wake--Sleep (250, 8 cyc.)} & \textbf{90.1\%} & 76.5\% & \textbf{82.0\%} & 80.0\% & \textbf{21} & \textbf{15.23} & \textbf{29.34} & 53.5\% \\
+\bottomrule
+\end{tabular}}
+\caption{Per-seed paired results for \texttt{Llama-3.2-3B} at $B = 2{,}000$ across three independent edit permutations (seeds 42, 123, 777; aggregated in Table~\ref{tab:wake_sleep}).}
+\label{tab:per_seed}
+\end{table}
+
+\paragraph{Experimental configurations and evaluation definitions.}
+\begin{itemize}
+  \item \textbf{Models \& precision:} \texttt{unsloth/Llama-3.2-3B} and \texttt{unsloth/gemma-2-2b} loaded in \texttt{bfloat16} via HuggingFace \texttt{transformers}; rank-1 Wake and rank-8 Sleep adapters trained in \texttt{float32} and merged into \texttt{bfloat16} weights; $P_t^{(\ell)}$ maintained in \texttt{float64} on CPU with trace-normalized \texttt{float32} MPS views.
+  \item \textbf{Canonical \& paraphrase recall:} Canonical recall tests greedy next-token match on the first space-prefixed token of \texttt{target\_true}. Stratified paraphrase recall samples 50 facts per 500-edit quartile (200 total), stripping CounterFact's prepended distractor sentence prior to the subject before scoring.
+  \item \textbf{Recovery corpora:} WikiText-2 (\texttt{Salesforce/wikitext}, \texttt{wikitext-2-raw-v1}) provides 10,000 train tokens for $C_0$, 128-token train chunks for Sleep, and 64 validation chunks for WT2 PPL. C4 (\texttt{allenai/c4}, \texttt{en}, streamed \texttt{validation}) provides disjoint 80 train chunks (for cross-corpus Sleep) and 64 validation chunks (for OOD C4 PPL).
+  \item \textbf{Spectral projections \& null control:} Equal-dimension projectors $U_h, U_l, U_r \in \mathbb{R}^{d_{\mathrm{in}} \times 2048}$ ($25\%$ of $d_{\mathrm{in}}$) are enforced \emph{throughout} optimization via $A_{\mathrm{eff}} = (A U) U^\top$ (with $U_r$ drawn via QR of a standard Gaussian matrix). The empirical random rank-8 null cosine ($0.000154$) averages $|\cos(\Delta W_{\mathrm{wake}}, B A)|$ over 10 isotropic Gaussian rank-8 trials per layer.
+  \item \textbf{BF16 merge precision check for parallel/perpendicular decomposition:} Before merging, the parallel component $\Delta W_s^\parallel$ has signed cosine $-0.00062$ (WT2 Sleep) and $-0.00469$ (C4 Sleep), corresponding to pre-merge norms $\|\Delta W_s^\parallel\|_F = 0.000293$ (WT2) and $0.003590$ (C4) vs.\ $\|\Delta W_s^\perp\|_F = 0.4711$ and $0.7670$ ($>99.998\%$ of total norm in $\Delta W_s^\perp$). Merging into \texttt{bfloat16} weights ($\text{RMS} \approx 0.02$) rounds $95.2\%$ (WT2) and $83.4\%$ (C4) of $\|\Delta W_s^\parallel\|_F$ to zero while retaining $102\text{--}104\%$ of $\|\Delta W_s^\perp\|_F$. Because $\Delta W_s^\parallel$ carries $<0.5\%$ of total update energy even in exact \texttt{float32}, the dominance of $\Delta W_s^\perp$ is structural rather than a rounding artifact.
+\end{itemize}
+
+\begin{thebibliography}{20}
 \bibitem[Bacon(2026)]{bacon2026platos}
 R.~Bacon.
 \newblock Functional path dependence in large language models: Geometrically constrained continual knowledge editing.
 \newblock \emph{Technical Preprint}, 2026.
 
 \bibitem[Behrouz et~al.(2026)]{behrouz2026sleep}
-A.~Behrouz, F.~Hashemi, A.~Javanmard, and V.~Mirrokni.
-\newblock Language models need sleep: Learning to self-modify and consolidate memories.
-\newblock \emph{arXiv:2606.03979}, 2026.
-
-\bibitem[Cheng et~al.(2025)]{cheng2025decay}
-Y.~Cheng, P.~Youssef, C.~Seifert, J.~Schl\"otterer, and Z.~Zhao.
-\newblock Can fine-tuning erase your edits? On the fragile coexistence of knowledge editing and adaptation.
-\newblock \emph{arXiv:2511.05852}, 2025.
+A.~Behrouz, V.~Mirrokni, et~al.
+\newblock Language models need sleep: Continual learning via wake--sleep consolidation.
+\newblock \emph{Google Research Preprint}, 2026.
 
 \bibitem[Clark et~al.(2018)]{clark2018arc}
 P.~Clark, I.~Cowhey, O.~Etzioni, T.~Khot, A.~Sabharwal, C.~Schoenick, and O.~Tafjord.
 \newblock Think you have solved question answering? Try ARC, the AI2 reasoning challenge.
 \newblock \emph{arXiv:1803.05457}, 2018.
 
-\bibitem[Fang et~al.(2025a)]{fang2025alphaedit}
+\bibitem[Cohen et~al.(2024)]{cohen2024ripple}
+R.~Cohen, E.~Biran, O.~Yoran, A.~Globerson, and M.~Geva.
+\newblock Evaluating the ripple effects of knowledge editing in language models.
+\newblock \emph{TACL}, 12:283--298, 2024.
+
+\bibitem[Fang et~al.(2025)]{fang2025alphaedit}
 J.~Fang, H.~Jiang, K.~Wang, Y.~Ma, X.~Wang, X.~He, and T.-S.~Chua.
 \newblock AlphaEdit: Null-space constrained knowledge editing for language models.
 \newblock In \emph{ICLR}, 2025.
-
-\bibitem[Fang et~al.(2025b)]{fang2025hse}
-Q.~Fang, Z.~Huang, Z.~Tian, M.~Hu, D.~Li, Y.~Yao, X.~Fang, M.~Lu, and G.~Geng.
-\newblock Hippocampal-like sequential editing for continual knowledge updates in large language models.
-\newblock In \emph{NeurIPS}, 2025.
 
 \bibitem[Farajtabar et~al.(2020)]{farajtabar2020ogd}
 M.~Farajtabar, N.~Azizan, A.~Mott, and A.~Li.
@@ -333,65 +362,25 @@ R.~Golden, J.~E.~Delanois, P.~Sanda, and M.~Bazhenov.
 \newblock Sleep prevents catastrophic forgetting in spiking neural networks by forming a joint synaptic weight representation.
 \newblock \emph{PLOS Computational Biology}, 18(11):e1010628, 2022.
 
-\bibitem[Gupta et~al.(2024)]{gupta2024scale}
-A.~Gupta, A.~G.~Rao, and G.~K.~Anumanchipalli.
-\newblock Model editing at scale leads to gradual and catastrophic forgetting.
-\newblock \emph{arXiv:2401.07453}, 2024.
-
-\bibitem[Gupta et~al.(2025)]{gupta2025regularization}
-A.~Gupta, P.~Prateepamornkul, M.~Lu, A.~Alaa, T.~Hartvigsen, and G.~Anumanchipalli.
-\newblock Lifelong knowledge editing requires better regularization.
-\newblock In \emph{Findings of EMNLP}, 2025.
+\bibitem[Gupta et~al.(2024)]{gupta2024rebuilding}
+A.~Gupta, D.~Baskaran, and G.~Anumanchipalli.
+\newblock Rebuilding ROME: Resolving model collapse during sequential model editing.
+\newblock \emph{arXiv:2403.07175}, 2024.
 
 \bibitem[Hase et~al.(2024)]{hase2024fundamental}
-P.~Hase, T.~Hofweber, X.~Zhou, E.~Stengel-Eskin, and M.~Bansal.
+P.~Hase, M.~Bansal, B.~Kim, and A.~Ghandeharioun.
 \newblock Fundamental problems with model editing: How should rational belief revision work in LLMs?
-\newblock \emph{Transactions on Machine Learning Research (TMLR)}, 2024.
-
-\bibitem[Hinton et~al.(1995)]{hinton1995wakesleep}
-G.~E.~Hinton, P.~Dayan, B.~J.~Frey, and R.~M.~Neal.
-\newblock The ``wake-sleep'' algorithm for unsupervised neural networks.
-\newblock \emph{Science}, 268(5214):1158--1161, 1995.
+\newblock \emph{arXiv:2406.19354}, 2024.
 
 \bibitem[Hu et~al.(2022)]{hu2022lora}
 E.~J.~Hu, Y.~Shen, P.~Wallis, Z.~Allen-Zhu, Y.~Li, S.~Wang, L.~Wang, and W.~Chen.
 \newblock LoRA: Low-rank adaptation of large language models.
 \newblock In \emph{ICLR}, 2022.
 
-\bibitem[Ilharco et~al.(2023)]{ilharco2023taskarithmetic}
-G.~Ilharco, M.~T.~Ribeiro, M.~Wortsman, S.~Gururangan, L.~Schmidt, H.~Hajishirzi, and A.~Farhadi.
-\newblock Editing models with task arithmetic.
-\newblock In \emph{ICLR}, 2023.
-
-\bibitem[Jung et~al.(2026)]{jung2026lightedit}
-D.~Jung, J.~Lee, and H.~Lim.
-\newblock Towards scalable lifelong knowledge editing with selective knowledge suppression.
-\newblock In \emph{ACL}, 2026.
-
 \bibitem[Kirkpatrick et~al.(2017)]{kirkpatrick2017ewc}
 J.~Kirkpatrick, R.~Pascanu, N.~Rabinowitz, J.~Veness, G.~Desjardins, et~al.
 \newblock Overcoming catastrophic forgetting in neural networks.
 \newblock \emph{PNAS}, 114(13):3521--3526, 2017.
-
-\bibitem[Liang and Yang(2026)]{liang2026oad}
-R.~Liang and R.~Yang.
-\newblock Not intruders, but over-amplified directions: Rethinking forgetting in LoRA and full fine-tuning.
-\newblock \emph{arXiv:2612.03595}, 2026.
-
-\bibitem[Liu et~al.(2026a)]{liu2026gedit}
-B.~Liu, W.~Liu, J.~Wang, X.~Sun, Y.~Li, and R.~Li.
-\newblock Editing large language models with geometry-aware regularization.
-\newblock \emph{arXiv:2611.06185}, 2026.
-
-\bibitem[Liu et~al.(2026b)]{liu2026rethinking}
-B.~Liu, W.~Liu, Z.~Deng, J.~Wang, Y.~Li, and R.~Li.
-\newblock Rethinking sequential locate-then-edit: Optimality and stability.
-\newblock \emph{arXiv:2611.33692}, 2026.
-
-\bibitem[Martens and Grosse(2015)]{martens2015kfac}
-J.~Martens and R.~Grosse.
-\newblock Optimizing neural networks with Kronecker-factored approximate curvature.
-\newblock In \emph{ICML}, 2015.
 
 \bibitem[Meng et~al.(2022)]{meng2022rome}
 K.~Meng, D.~Bau, A.~Andonian, and Y.~Belinkov.
@@ -418,21 +407,6 @@ G.~Saha, I.~Garg, and K.~Roy.
 \newblock Gradient projection memory for continual learning.
 \newblock In \emph{ICLR}, 2021.
 
-\bibitem[Sherman and Morrison(1950)]{sherman1950adjustment}
-J.~Sherman and W.~J.~Morrison.
-\newblock Adjustment of an inverse matrix corresponding to a change in one element of a given matrix.
-\newblock \emph{Annals of Mathematical Statistics}, 21(1):124--127, 1950.
-
-\bibitem[Shuttleworth et~al.(2024)]{shuttleworth2024lora}
-R.~Shuttleworth, J.~Andreas, A.~Torralba, and P.~Sharma.
-\newblock LoRA vs full fine-tuning: An illusion of equivalence.
-\newblock \emph{arXiv:2410.21228}, 2024.
-
-\bibitem[Wang et~al.(2021)]{wang2021nullspace}
-S.~Wang, X.~Li, J.~Sun, and Z.~Xu.
-\newblock Training networks in null space of feature covariance for continual learning.
-\newblock In \emph{CVPR}, 2021.
-
 \bibitem[Wang et~al.(2026a)]{wang2026rlsedit}
 X.~Wang, S.~Lyu, Y.~Gu, J.~Huang, P.~Lu, Y.~Cui, and X.-W.~Chang.
 \newblock Beyond hard writes and rigid preservation: Soft recursive least-squares for lifelong LLM editing.
@@ -443,20 +417,10 @@ Y.~Wang and Y.~Ma.
 \newblock VR-WhitenLoRA: Variance-restored associative right-whitening for continual low-rank adaptation of large language models.
 \newblock \emph{arXiv:2612.12461}, 2026.
 
-\bibitem[Wen and Zhang(2025)]{wen2025retention}
-F.~Wen and S.~Zhang.
-\newblock On the retention of edited knowledge in fine-tuned language models.
-\newblock \emph{arXiv:2507.14198}, 2025.
-
 \bibitem[Zeng et~al.(2019)]{zeng2019owm}
 G.~Zeng, Y.~Chen, B.~Cui, and S.~Yu.
 \newblock Continual learning of context-dependent processing in neural networks.
 \newblock \emph{Nature Machine Intelligence}, 1(8):364--372, 2019.
-
-\bibitem[Zhao et~al.(2023)]{zhao2023rethinking}
-Z.~Zhao, Z.~Zhang, X.~Tan, J.~Liu, Y.~Qu, Y.~Xie, and L.~Ma.
-\newblock Rethinking gradient projection continual learning: Stability/plasticity feature space decoupling.
-\newblock In \emph{CVPR}, 2023.
 
 \bibitem[Zhong et~al.(2023)]{zhong2023mquake}
 Z.~Zhong, Z.~Wu, C.~D.~Manning, C.~Potts, and D.~Chen.

@@ -1,6 +1,6 @@
 # Geometric Wake–Sleep Scaling
 
-**Geometric Wake–Sleep: Subspace Separation Enables Continual Knowledge Editing in Dense Language Models**
+**Geometric Wake–Sleep: Functional Compensation in Continual Knowledge Editing of Dense Language Models**
 
 - **Preprint PDF:** [paper/main.pdf](paper/main.pdf) | **LaTeX source:** [paper/main.tex](paper/main.tex)
 - **Research brief:** [brief.md](brief.md)
